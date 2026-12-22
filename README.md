@@ -17,23 +17,25 @@ A fuel gauge for your Claude limits, in the macOS menu bar.
 - **Claude Code tokens**: a 14-day chart, plus totals by project and model for today, 7 days and 30 days.
 - **English or Vietnamese**: use the VI / EN switch at the bottom of the panel.
 
-No extra sign-in. The app asks the Claude Code already on your Mac.
+The token section only appears if you use Claude Code. If you only chat on the web or in the app, you still get both limits.
 
 ## Install
 
 You need:
 
-- macOS 12 or later
+- macOS 13 or later
 - Xcode Command Line Tools (`xcode-select --install`)
-- Claude Code, signed in with a Claude subscription (run `claude`, then `/login`)
+- A paid Claude plan: Pro, Max, Ultra, Team or seat-based Enterprise
+
+The Free plan doesn't work. The app reads your limits through Claude Code, and Free doesn't include it.
 
 ```bash
-git clone https://github.com/porodoo/claude-fuel-bar.git
-cd claude-fuel-bar
+git clone https://github.com/porodoo/colao-fuel-bar.git
+cd colao-fuel-bar
 bash install.sh
 ```
 
-The script builds the app on your Mac, puts it in `~/Applications` and sets it to open at login.
+The script builds the app on your Mac, puts it in `~/Applications` and sets it to open at login. If Claude Code isn't on your Mac, the script offers to install it from claude.ai. If you aren't signed in, it opens your browser so you can sign in once. You don't have to use Claude Code. If the account has no limits to read, such as a Free account, the script stops without installing the app.
 
 | To | Run |
 |---|---|
@@ -78,8 +80,9 @@ If nothing appears, open System Settings → Notifications and allow **Script Ed
 
 | The app says | Do this |
 |---|---|
-| Not logged in | Run `claude` in a terminal, then `/login` |
-| claude command not found on this Mac | Install Claude Code, then run `bash install.sh` again |
+| Not signed in to Claude | Run `bash install.sh` again and sign in |
+| Claude Code isn't on this Mac | Run `bash install.sh` again and let it install Claude Code |
+| Claude Code returned no limits | Check that you signed in with a paid plan, not a Free account or an API key |
 
 The limits come from the text that `claude -p "/usage"` prints. If Claude Code changes that text, the limits will stop showing until the app is updated.
 
@@ -87,7 +90,7 @@ The limits come from the text that `claude -p "/usage"` prints. If Claude Code c
 
 - `~/Applications/Kim Xang Co Lao.app`: the app
 - `~/.kim-xang-co-lao/`: cached numbers, language choice and settings backups
-- `~/.claude/settings.json`: adds a `statusLine` entry, so limits update while you use Claude Code in a terminal. Your existing status line keeps working and is restored when you uninstall.
+- `~/.claude/settings.json`: only if you use Claude Code, adds a `statusLine` entry so limits update while you work in a terminal. Your existing status line keeps working and is restored when you uninstall.
 - `~/Library/LaunchAgents/io.github.porodoo.kim-xang-co-lao.plist`: opens the app at login
 
 The app makes no network requests of its own and never reads your Claude login. Claude Code may contact Anthropic when the app asks it for your limits.

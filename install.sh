@@ -33,11 +33,12 @@ if ! xcode-select -p >/dev/null 2>&1; then
       "Xcode Command Line Tools are missing. Run: xcode-select --install, then run this again."
   exit 1
 fi
-if [ ! -d "$HOME/.claude" ]; then
-  say "Không thấy ~/.claude. Cài và chạy Claude Code một lần trước đã." \
-      "~/.claude not found. Install Claude Code and run it once first."
-  exit 1
-fi
+
+# App đọc hạn mức qua Claude Code: chưa có thì hỏi để cài, chưa đăng nhập thì mở trình duyệt
+mkdir -p "$DATA"
+[ -f "$DATA/lang" ] || echo "$UI" > "$DATA/lang"
+command -v claude > "$DATA/claude-path" || true
+/usr/bin/python3 -B usage.py setup || exit 1
 
 say "Đang build…" "Building…"
 BUILD="$(mktemp -d)"
@@ -45,9 +46,7 @@ trap 'rm -rf "$BUILD"' EXIT
 xcrun swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos12.0" main.swift -o "$BUILD/KimXangCoLao"
 
 pkill -x KimXangCoLao || true
-mkdir -p "$DATA" "$APP/Contents/MacOS" "$(dirname "$AGENT")"
-[ -f "$DATA/lang" ] || echo "$UI" > "$DATA/lang"
-command -v claude > "$DATA/claude-path" || true
+mkdir -p "$APP/Contents/MacOS" "$(dirname "$AGENT")"
 cp usage.py "$DATA/usage.py"
 cp "$BUILD/KimXangCoLao" "$APP/Contents/MacOS/KimXangCoLao"
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -80,5 +79,6 @@ cat > "$AGENT" <<PLIST
 </dict></plist>
 PLIST
 
+/usr/bin/python3 "$DATA/usage.py" check
 open "$APP"
 say "Xong. Nhìn lên thanh menu, góc phải." "Done. Look at the right side of your menu bar."

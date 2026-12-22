@@ -15,23 +15,25 @@ Kim xăng cho Claude, nằm trên thanh menu của Mac: liếc lên là biết c
 - **Token Claude Code**: biểu đồ 14 ngày, kèm tổng theo project và model cho hôm nay, 7 ngày và 30 ngày.
 - **Tiếng Việt hoặc tiếng Anh**: bấm VI / EN ở cuối bảng.
 
-Không cần đăng nhập thêm. App hỏi thẳng Claude Code có sẵn trên máy bạn.
+Phần token chỉ hiện khi bạn có xài Claude Code. Chỉ chat trên web hay app thì vẫn xem được cả hai hạn mức.
 
 ## Cài đặt
 
 Cần có:
 
-- macOS 12 trở lên
+- macOS 13 trở lên
 - Xcode Command Line Tools (`xcode-select --install`)
-- Claude Code đã đăng nhập bằng gói Claude (chạy `claude`, rồi `/login`)
+- Gói Claude trả phí: Pro, Max, Ultra, Team hoặc Enterprise tính theo seat
+
+Gói Free chưa dùng được. App đọc hạn mức qua Claude Code, mà gói Free không có Claude Code.
 
 ```bash
-git clone https://github.com/porodoo/claude-fuel-bar.git
-cd claude-fuel-bar
+git clone https://github.com/porodoo/colao-fuel-bar.git
+cd colao-fuel-bar
 bash install.sh
 ```
 
-Script sẽ build app ngay trên máy bạn, bỏ vào `~/Applications` và cho app tự mở khi đăng nhập máy.
+Script sẽ build app ngay trên máy bạn, bỏ vào `~/Applications` và cho app tự mở khi đăng nhập máy. Máy chưa có Claude Code thì script hỏi để cài từ claude.ai. Chưa đăng nhập thì script mở trình duyệt cho bạn đăng nhập một lần. Bạn không cần xài tới Claude Code. Tài khoản không có hạn mức để đọc, như gói Free, thì script báo rồi dừng, không cài app.
 
 | Muốn | Làm |
 |---|---|
@@ -76,8 +78,9 @@ Nếu không hiện, vào System Settings → Notifications rồi bật **Script
 
 | App báo | Cách xử lý |
 |---|---|
-| Not logged in | Mở terminal, chạy `claude` rồi `/login` |
-| Không tìm thấy lệnh claude trên máy | Cài Claude Code, rồi chạy lại `bash install.sh` |
+| Chưa đăng nhập Claude | Chạy lại `bash install.sh` rồi đăng nhập |
+| Máy chưa có Claude Code | Chạy lại `bash install.sh` và cho nó cài Claude Code |
+| Claude Code không trả về hạn mức | Xem lại đã đăng nhập bằng gói trả phí chưa, tài khoản Free và API key không có số này |
 
 App đọc hạn mức từ chữ mà lệnh `claude -p "/usage"` in ra. Nếu Claude Code đổi cách ghi, phần hạn mức sẽ không hiện cho tới khi app được cập nhật.
 
@@ -85,7 +88,7 @@ App đọc hạn mức từ chữ mà lệnh `claude -p "/usage"` in ra. Nếu C
 
 - `~/Applications/Kim Xang Co Lao.app`: app
 - `~/.kim-xang-co-lao/`: số liệu đã lưu, ngôn ngữ đã chọn, bản backup settings
-- `~/.claude/settings.json`: thêm mục `statusLine` để hạn mức cập nhật ngay khi bạn dùng Claude Code trong terminal. Status line cũ của bạn vẫn chạy, gỡ app thì trả lại như trước.
+- `~/.claude/settings.json`: chỉ khi bạn có xài Claude Code, thêm mục `statusLine` để hạn mức cập nhật ngay lúc bạn làm trong terminal. Status line cũ của bạn vẫn chạy, gỡ app thì trả lại như trước.
 - `~/Library/LaunchAgents/io.github.porodoo.kim-xang-co-lao.plist`: tự mở khi đăng nhập máy
 
 App không tự gọi mạng và không đọc thông tin đăng nhập Claude của bạn. Khi app hỏi hạn mức, Claude Code có thể gọi về Anthropic.

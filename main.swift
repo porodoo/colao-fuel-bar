@@ -63,6 +63,7 @@ struct Usage: Decodable {
     let seven_day: Limit?
     let updated_at: Double?
     let note: String?
+    let has_tokens: Bool
     let days: [Day]
     let ranges: [String: Period]
 }
@@ -335,37 +336,43 @@ struct ContentView: View {
                 }
             }
             if let u = store.usage {
-                LimitView(title: t("Phiên 5 giờ", "5-hour session"), limit: u.five_hour, now: store.now)
+                // Gói Ultra không có hạn mức 5 giờ: có số tuần mà không có số này thì ẩn dòng này
+                if u.five_hour != nil || u.seven_day == nil {
+                    LimitView(title: t("Phiên 5 giờ", "5-hour session"), limit: u.five_hour, now: store.now)
+                }
                 LimitView(title: t("Tuần", "Week"), limit: u.seven_day, now: store.now)
                 if let n = u.note {
                     Text(t("Lỗi lấy hạn mức: ", "Couldn't get limits: ") + n)
                         .font(.caption).foregroundColor(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Divider()
-                DaysView(days: u.days)
-                Divider()
-                Picker("", selection: $span) {
-                    Text(t("Hôm nay", "Today")).tag("today")
-                    Text(t("7 ngày", "7 days")).tag("week")
-                    Text(t("30 ngày", "30 days")).tag("month")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                if let s = u.ranges[span] {
-                    if s.tokens == 0 {
-                        Text(t("Chưa có token nào trong khoảng này.", "No tokens in this period."))
-                            .foregroundColor(.secondary)
-                    } else {
-                        Text(t("\(short(s.tokens)) token, thêm \(short(s.cache_read)) đọc từ cache",
-                               "\(short(s.tokens)) tokens, plus \(short(s.cache_read)) read from cache"))
-                            .font(.callout).foregroundColor(.secondary)
-                        RowsView(title: "Project", rows: s.projects, total: s.tokens)
-                        RowsView(title: "Model", rows: s.models, total: s.tokens)
+                // Không xài Claude Code thì ẩn cả phần token
+                if u.has_tokens {
+                    Divider()
+                    DaysView(days: u.days)
+                    Divider()
+                    Picker("", selection: $span) {
+                        Text(t("Hôm nay", "Today")).tag("today")
+                        Text(t("7 ngày", "7 days")).tag("week")
+                        Text(t("30 ngày", "30 days")).tag("month")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    if let s = u.ranges[span] {
+                        if s.tokens == 0 {
+                            Text(t("Chưa có token nào trong khoảng này.", "No tokens in this period."))
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text(t("\(short(s.tokens)) token, thêm \(short(s.cache_read)) đọc từ cache",
+                                   "\(short(s.tokens)) tokens, plus \(short(s.cache_read)) read from cache"))
+                                .font(.callout).foregroundColor(.secondary)
+                            RowsView(title: "Project", rows: s.projects, total: s.tokens)
+                            RowsView(title: "Model", rows: s.models, total: s.tokens)
+                        }
                     }
                 }
             } else if store.error == nil {
-                Text(t("Đang đọc log…", "Reading logs…")).foregroundColor(.secondary)
+                Text(t("Đang lấy số…", "Loading…")).foregroundColor(.secondary)
             }
             if let e = store.error {
                 Text(e).font(.caption).foregroundColor(.red)
@@ -429,7 +436,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let button = item?.button else { return }
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         let title = NSMutableAttributedString()
-        let parts: [(String, Limit?)] = [("5h ", store.usage?.five_hour), ("  7d ", store.usage?.seven_day)]
+        let five = store.usage?.five_hour
+        let week = store.usage?.seven_day
+        var parts: [(String, Limit?)] = []
+        if five != nil || week == nil { parts.append(("5h ", five)) }
+        parts.append((parts.isEmpty ? "7d " : "  7d ", week))
         for (label, limit) in parts {
             title.append(NSAttributedString(string: label, attributes: [.font: font]))
             var text = "–"

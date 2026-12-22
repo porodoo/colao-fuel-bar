@@ -5,6 +5,8 @@
   usage.py hook       Claude Code gọi qua statusLine: lưu % hạn mức, bắn cảnh báo
   usage.py scan       App menu bar gọi: in JSON tổng hợp để hiển thị
   usage.py refresh    Như scan nhưng lấy lại hạn mức ngay (nút Làm mới)
+  usage.py setup      install.sh gọi: có Claude Code chưa, đăng nhập chưa
+  usage.py check      Lấy hạn mức ngay và in ra một dòng, để biết app có chạy được không
   usage.py install    Gắn hook vào ~/.claude/settings.json
   usage.py uninstall  Gỡ hook, trả lại statusLine cũ
 """
@@ -27,15 +29,23 @@ WINDOWS = ("five_hour", "seven_day")
 HOOK_CMD = '/usr/bin/python3 "$HOME/.kim-xang-co-lao/usage.py" hook'
 HOOK_MARK = ".kim-xang-co-lao/usage.py"
 
-NOTES = ("no_cli", "failed", "no_data")
+NOTES = ("no_cli", "failed", "no_data", "login")
 TEXT = {
     "vi": {
         "five_hour": "5 giờ", "seven_day": "tuần",
         "alert": "Hạn mức {win} đã dùng {pct}%, reset lúc {when}",
         "when": "%H:%M %d/%m", "day": "%d/%m", "rest": "Còn lại ({n})",
-        "no_cli": "Không tìm thấy lệnh claude trên máy",
+        "no_cli": "Máy chưa có Claude Code. Chạy lại bash install.sh để cài.",
         "failed": "Gọi Claude Code bị lỗi hoặc quá 30 giây",
-        "no_data": "Claude Code không trả về hạn mức",
+        "no_data": "Claude Code không trả về hạn mức. Gói Free và API key không có số này.",
+        "login": "Chưa đăng nhập Claude. Chạy lại bash install.sh để đăng nhập.",
+        "need_cli": "App đọc hạn mức qua Claude Code, mà máy này chưa có. Bạn không cần dùng tới nó, chỉ cần cài sẵn.",
+        "paid": "Cần gói Claude trả phí (Pro, Max, Ultra, Team, Enterprise). Gói Free không xem được hạn mức.",
+        "checking": "Đang kiểm tra tài khoản Claude…",
+        "no_plan": "Tài khoản đang đăng nhập không có hạn mức để đọc (gói Free hoặc API key), nên app chưa được cài.\nCó tài khoản trả phí khác thì đăng nhập lại bằng lệnh dưới đây, rồi chạy lại bash install.sh:\n  \"{exe}\" auth login",
+        "ask_install": "Tải và cài từ claude.ai luôn không? [Y/n] ",
+        "login_now": "Trình duyệt sắp mở, bạn đăng nhập Claude ở đó. Chỉ cần làm một lần.",
+        "check": "Hạn mức đã dùng: {s}",
         "bad_json": "settings.json đang lỗi JSON ({err}). File này chưa bị sửa gì, bạn chỉnh cho đúng rồi chạy lại.",
         "hooked": "Đã gắn hook vào ~/.claude/settings.json",
         "unhooked": "Đã gỡ hook khỏi ~/.claude/settings.json",
@@ -44,9 +54,17 @@ TEXT = {
         "five_hour": "5-hour", "seven_day": "weekly",
         "alert": "{pct}% of your {win} limit used, resets at {when}",
         "when": "%H:%M, %b %-d", "day": "%b %-d", "rest": "Other ({n})",
-        "no_cli": "claude command not found on this Mac",
+        "no_cli": "Claude Code isn't on this Mac. Run bash install.sh again to add it.",
         "failed": "Claude Code failed or took over 30 seconds",
-        "no_data": "Claude Code returned no limits",
+        "no_data": "Claude Code returned no limits. The Free plan and API keys don't have them.",
+        "login": "Not signed in to Claude. Run bash install.sh again to sign in.",
+        "need_cli": "The app reads your limits through Claude Code, which isn't on this Mac. You don't have to use it, it just needs to be installed.",
+        "paid": "You need a paid Claude plan (Pro, Max, Ultra, Team or Enterprise). The Free plan doesn't show these limits.",
+        "checking": "Checking your Claude account…",
+        "no_plan": "The signed-in account has no limits to read (Free plan or API key), so the app wasn't installed.\nIf you have a paid account, sign in with the command below, then run bash install.sh again:\n  \"{exe}\" auth login",
+        "ask_install": "Download and install it from claude.ai now? [Y/n] ",
+        "login_now": "Your browser is about to open. Sign in to Claude there. You only do this once.",
+        "check": "Limits used: {s}",
         "bad_json": "settings.json is not valid JSON ({err}). It was left unchanged. Fix it, then run this again.",
         "hooked": "Added the hook to ~/.claude/settings.json",
         "unhooked": "Removed the hook from ~/.claude/settings.json",
@@ -166,11 +184,24 @@ def parse_usage(text, now):
     return out
 
 
+def run_env(exe):
+    return dict(os.environ, PATH=os.pathsep.join([os.path.dirname(exe), "/opt/homebrew/bin", "/usr/local/bin",
+                                                  "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+
+
+def signed_out(exe):
+    """True chỉ khi Claude Code nói rõ là chưa đăng nhập (bản cũ không có lệnh này thì coi như không biết)."""
+    try:
+        r = subprocess.run([exe, "auth", "status"], cwd=str(DATA), env=run_env(exe), stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=20)
+        return json.loads(r.stdout).get("loggedIn") is False
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return False
+
+
 def ask_claude(exe, now):
-    env = dict(os.environ, PATH=os.pathsep.join([os.path.dirname(exe), "/opt/homebrew/bin", "/usr/local/bin",
-                                                 "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+    env = run_env(exe)
     base = [exe, "-p", "/usage", "--output-format", "json"]
-    note = "no_data"
     # bản cũ chưa có 2 cờ sau thì gọi lại không cờ
     for extra in (["--safe-mode", "--no-session-persistence"], []):
         try:
@@ -186,11 +217,10 @@ def ask_claude(exe, now):
         if got:
             return got, None
         if "unknown option" not in r.stderr:
-            first = (text.strip() or r.stderr.strip()).splitlines()
-            if first:
-                note = first[0][:120]
             break
-    return {}, note
+    if re.search(r"not logged in|/login", text + r.stderr, re.I) or signed_out(exe):
+        return {}, "login"
+    return {}, "no_data"
 
 
 def poll_limits(now, force=False):
@@ -215,6 +245,8 @@ def poll_limits(now, force=False):
         st["polled_at"], st["note"] = now, note
         if got:
             st["exe"] = exe
+            if "five_hour" not in got:          # gói Ultra không có hạn mức 5 giờ
+                st.get("windows", {}).pop("five_hour", None)
         for name, (pct, reset) in got.items():
             put(st, name, pct, reset, now)
         save(LIMITS, st)
@@ -247,6 +279,13 @@ def update_limits(data, now):
     return st
 
 
+def summary(st):
+    now = time.time()
+    return " · ".join("%s %d%%" % (tr(name), w["pct"]) for name in WINDOWS
+                      for w in [(st.get("windows") or {}).get(name)]
+                      if w and (w["resets_at"] is None or w["resets_at"] > now))
+
+
 def hook():
     raw = sys.stdin.read()
     try:
@@ -259,10 +298,7 @@ def hook():
     if prev:                                    # giữ nguyên status line cũ của bạn
         sys.stdout.flush()
         sys.exit(subprocess.run(prev, shell=True, input=raw, text=True).returncode)
-    now = time.time()
-    parts = ["%s %d%%" % (tr(name), w["pct"]) for name in WINDOWS
-             for w in [(st.get("windows") or {}).get(name)] if w and (w["resets_at"] or 0) > now]
-    print(" · ".join(parts))
+    print(summary(st))
 
 
 # ---------- token ----------
@@ -382,6 +418,7 @@ def scan(force=False):
                       "expired": w["resets_at"] is not None and w["resets_at"] <= now}
     print(json.dumps({
         "five_hour": limit("five_hour"), "seven_day": limit("seven_day"),
+        "has_tokens": sum(agg["month"]["total"]) > 0,
         "note": tr(st["note"]) if st.get("note") in NOTES else st.get("note"),
         "updated_at": max([float(w["at"]) for w in wins.values()], default=None),
         "days": [{"id": str(d), "label": d.strftime(tr("day")), "tokens": per_day[d][0], "cache_read": per_day[d][1]}
@@ -401,12 +438,55 @@ def edit_settings(fn):
             cfg = json.loads(path.read_text("utf-8"))
         except ValueError as e:
             sys.exit(tr("bad_json", err=e))
+    if not fn(cfg):
+        return False
+    if path.exists():
         DATA.mkdir(parents=True, exist_ok=True)
         (DATA / ("settings.backup-%s.json" % time.strftime("%Y%m%d-%H%M%S"))).write_bytes(path.read_bytes())
-    if fn(cfg):
-        mode = path.stat().st_mode if path.exists() else 0o600
-        save(path, cfg, indent=2)
-        os.chmod(path, mode)
+    mode = path.stat().st_mode if path.exists() else 0o600
+    save(path, cfg, indent=2)
+    os.chmod(path, mode)
+    return True
+
+
+def setup():
+    """Người dùng không cần xài Claude Code, app chỉ mượn nó để hỏi hạn mức."""
+    DATA.mkdir(parents=True, exist_ok=True)
+    exes = find_claude()
+    if not exes:
+        print(tr("need_cli"))
+        print(tr("paid"))                       # báo trước khi tải gì về máy
+        try:
+            answer = input(tr("ask_install")).strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer[:1] in ("n", "k"):
+            sys.exit(1)
+        subprocess.run(["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"])
+        exes = find_claude()
+        if not exes:
+            sys.exit(tr("no_cli"))
+        told = True
+    else:
+        told = False
+    exe = exes[0]
+    print(tr("checking"), flush=True)
+    if signed_out(exe):
+        if not told:
+            print(tr("paid"))
+        print(tr("login_now"), flush=True)
+        subprocess.run([exe, "auth", "login"], env=run_env(exe))
+        if signed_out(exe):
+            sys.exit(tr("login") + "\n" + tr("paid"))
+    if ask_claude(exe, time.time())[1] == "no_data":
+        sys.exit(tr("no_plan", exe=exe))        # không có số để hiện thì đừng cài
+
+
+def check():
+    poll_limits(time.time(), True)
+    st = load(LIMITS, {})
+    note = st.get("note")
+    print(tr(note) if note in NOTES else tr("check", s=summary(st)))
 
 
 def install():
@@ -414,14 +494,16 @@ def install():
         cur = cfg.get("statusLine") or {}
         if HOOK_MARK in cur.get("command", ""):
             return False
+        if not any((CLAUDE / "projects").rglob("*.jsonl")):
+            return False                        # không xài Claude Code thì không đụng settings của nó
         if cur:
             save(PREV, cur)
         elif PREV.exists():
             PREV.unlink()
         cfg["statusLine"] = dict(cur, type="command", command=HOOK_CMD)
         return True
-    edit_settings(fn)
-    print(tr("hooked"))
+    if edit_settings(fn):
+        print(tr("hooked"))
 
 
 def uninstall():
@@ -434,12 +516,12 @@ def uninstall():
         else:
             del cfg["statusLine"]
         return True
-    edit_settings(fn)
-    print(tr("unhooked"))
+    if edit_settings(fn):
+        print(tr("unhooked"))
 
 
 if __name__ == "__main__":
-    cmds = {"hook": hook, "scan": scan, "refresh": lambda: scan(True), "install": install, "uninstall": uninstall}
+    cmds = {"hook": hook, "scan": scan, "refresh": lambda: scan(True), "setup": setup, "check": check, "install": install, "uninstall": uninstall}
     if len(sys.argv) != 2 or sys.argv[1] not in cmds:
         sys.exit(__doc__)
     cmds[sys.argv[1]]()
