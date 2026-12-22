@@ -1,0 +1,445 @@
+#!/usr/bin/python3
+"""Kim Xăng Cờ Lao: phần xử lý dữ liệu. Token đọc từ log trên máy,
+% hạn mức hỏi chính Claude Code (claude -p "/usage", không tốn quota).
+
+  usage.py hook       Claude Code gọi qua statusLine: lưu % hạn mức, bắn cảnh báo
+  usage.py scan       App menu bar gọi: in JSON tổng hợp để hiển thị
+  usage.py refresh    Như scan nhưng lấy lại hạn mức ngay (nút Làm mới)
+  usage.py install    Gắn hook vào ~/.claude/settings.json
+  usage.py uninstall  Gỡ hook, trả lại statusLine cũ
+"""
+import fcntl, json, os, re, subprocess, sys, time
+from collections import defaultdict
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ALERTS = [80, 95]   # mốc % bắn thông báo, mỗi mốc 1 lần / chu kỳ (notify at these %)
+KEEP_DAYS = 30
+POLL_EVERY = 300    # bao nhiêu giây hỏi lại hạn mức 1 lần (seconds between limit checks)
+
+HOME = Path.home()
+CLAUDE = HOME / ".claude"
+DATA = HOME / ".kim-xang-co-lao"
+LANG = DATA / "lang"      # "vi" hoặc "en", app ghi khi bạn bấm VI / EN
+LIMITS, CACHE, PREV = DATA / "limits.json", DATA / "cache.json", DATA / "prev-statusline.json"
+WINDOWS = ("five_hour", "seven_day")
+HOOK_CMD = '/usr/bin/python3 "$HOME/.kim-xang-co-lao/usage.py" hook'
+HOOK_MARK = ".kim-xang-co-lao/usage.py"
+
+NOTES = ("no_cli", "failed", "no_data")
+TEXT = {
+    "vi": {
+        "five_hour": "5 giờ", "seven_day": "tuần",
+        "alert": "Hạn mức {win} đã dùng {pct}%, reset lúc {when}",
+        "when": "%H:%M %d/%m", "day": "%d/%m", "rest": "Còn lại ({n})",
+        "no_cli": "Không tìm thấy lệnh claude trên máy",
+        "failed": "Gọi Claude Code bị lỗi hoặc quá 30 giây",
+        "no_data": "Claude Code không trả về hạn mức",
+        "bad_json": "settings.json đang lỗi JSON ({err}). File này chưa bị sửa gì, bạn chỉnh cho đúng rồi chạy lại.",
+        "hooked": "Đã gắn hook vào ~/.claude/settings.json",
+        "unhooked": "Đã gỡ hook khỏi ~/.claude/settings.json",
+    },
+    "en": {
+        "five_hour": "5-hour", "seven_day": "weekly",
+        "alert": "{pct}% of your {win} limit used, resets at {when}",
+        "when": "%H:%M, %b %-d", "day": "%b %-d", "rest": "Other ({n})",
+        "no_cli": "claude command not found on this Mac",
+        "failed": "Claude Code failed or took over 30 seconds",
+        "no_data": "Claude Code returned no limits",
+        "bad_json": "settings.json is not valid JSON ({err}). It was left unchanged. Fix it, then run this again.",
+        "hooked": "Added the hook to ~/.claude/settings.json",
+        "unhooked": "Removed the hook from ~/.claude/settings.json",
+    },
+}
+
+
+def tr(key, **kw):
+    try:
+        lang = LANG.read_text("utf-8").strip()
+    except OSError:
+        lang = "en"
+    return TEXT.get(lang, TEXT["en"])[key].format(**kw)
+
+
+def load(path, default):
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, obj, **kw):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp%d" % os.getpid())
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, **kw), "utf-8")
+    os.replace(tmp, path)
+
+
+# ---------- hạn mức ----------
+
+def notify(text):
+    script = "display notification %s with title \"Kim Xăng Cờ Lao\" sound name \"Ping\"" % json.dumps(text, ensure_ascii=False)
+    try:
+        subprocess.Popen(["/usr/bin/osascript", "-e", script], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def put(st, name, pct, reset, now):
+    st.setdefault("windows", {})[name] = {"pct": pct, "resets_at": reset, "at": now}
+    if reset is None or reset <= now:
+        return
+    alerted = st.setdefault("alerted", {})
+    last = alerted.get(name) or {}
+    # lệch vài giây vẫn coi là cùng chu kỳ
+    done = last.get("level", 0) if abs(last.get("resets_at", 0) - reset) < 120 else 0
+    hit = max([a for a in ALERTS if pct >= a] or [0])
+    if hit > done:
+        alerted[name] = {"resets_at": reset, "level": hit}
+        when = datetime.fromtimestamp(reset).strftime(tr("when"))
+        notify(tr("alert", win=tr(name), pct=int(pct), when=when))
+
+
+def find_claude():
+    """App mở từ Finder không có PATH của shell, nên phải tự tìm."""
+    pats = [(HOME, ".local/bin/claude"), (HOME, ".claude/local/claude"),
+            (Path("/opt/homebrew/bin"), "claude"), (Path("/usr/local/bin"), "claude"),
+            (HOME, ".nvm/versions/node/*/bin/claude"),
+            (HOME, "Library/Application Support/Claude/claude-code/*/claude.app/Contents/MacOS/claude"),
+            (HOME, "Library/Application Support/Claude/claude-code/*/claude"),
+            (HOME, ".vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude"),
+            (HOME, ".cursor/extensions/anthropic.claude-code-*/resources/native-binary/claude")]
+    out = []
+    try:                                        # đường dẫn install.sh tìm thấy trong shell của bạn
+        saved = (DATA / "claude-path").read_text("utf-8").strip()
+        if saved and os.path.isfile(saved) and os.access(saved, os.X_OK):
+            out.append(saved)
+    except OSError:
+        pass
+    for root, pat in pats:
+        hits = [p for p in root.glob(pat) if p.is_file() and os.access(p, os.X_OK)]
+        if hits:
+            out.append(str(max(hits, key=lambda p: p.stat().st_mtime)))
+    return list(dict.fromkeys(out))
+
+
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+RESET = re.compile(r"(?:([A-Za-z]{3})[a-z]* (\d{1,2})(?:, (\d{4}))?(?:,| at)? )?(\d{1,2})(?::(\d\d))? ?([ap]m)(?: \((.+?)\))?", re.I)
+
+
+def parse_reset(text, now):
+    """'Aug 25, 2:29pm (Asia/Saigon)', '8pm (...)': đúng giờ thì không có phút."""
+    m = RESET.search(text)
+    if not m:
+        return None
+    mon, day, year, hour, minute, ap, tz = m.groups()
+    try:
+        zone = ZoneInfo(tz) if tz else None
+    except Exception:
+        zone = None
+    ref = datetime.fromtimestamp(now, zone) if zone else datetime.fromtimestamp(now).astimezone()
+    t = ref.replace(hour=int(hour) % 12 + (12 if ap.lower() == "pm" else 0), minute=int(minute or 0),
+                    second=0, microsecond=0)
+    if not mon:
+        return (t if t > ref else t + timedelta(days=1)).timestamp()
+    if mon.lower() not in MONTHS:
+        return None
+    years = [int(year)] if year else [ref.year - 1, ref.year, ref.year + 1]
+    opts = []
+    for y in years:
+        try:
+            opts.append(t.replace(year=y, month=MONTHS.index(mon.lower()) + 1, day=int(day)).timestamp())
+        except ValueError:
+            pass
+    return min(opts, key=lambda x: abs(x - now)) if opts else None
+
+
+def parse_usage(text, now):
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r"\W*Current (session|week \(all models\)|week):?\s+(\d+(?:\.\d+)?)% used(.*)", line, re.I)
+        if m:
+            name = "five_hour" if m.group(1).lower() == "session" else "seven_day"
+            out[name] = [float(m.group(2)), parse_reset(m.group(3), now)]
+    return out
+
+
+def ask_claude(exe, now):
+    env = dict(os.environ, PATH=os.pathsep.join([os.path.dirname(exe), "/opt/homebrew/bin", "/usr/local/bin",
+                                                 "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+    base = [exe, "-p", "/usage", "--output-format", "json"]
+    note = "no_data"
+    # bản cũ chưa có 2 cờ sau thì gọi lại không cờ
+    for extra in (["--safe-mode", "--no-session-persistence"], []):
+        try:
+            r = subprocess.run(base + extra, cwd=str(DATA), env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return {}, "failed"
+        try:
+            text = str(json.loads(r.stdout).get("result") or "")
+        except (ValueError, AttributeError):
+            text = r.stdout
+        got = parse_usage(text, now)
+        if got:
+            return got, None
+        if "unknown option" not in r.stderr:
+            first = (text.strip() or r.stderr.strip()).splitlines()
+            if first:
+                note = first[0][:120]
+            break
+    return {}, note
+
+
+def poll_limits(now, force=False):
+    st = load(LIMITS, {})
+    old = [w for w in st.get("windows", {}).values() if w["resets_at"] and w["resets_at"] <= now]
+    wait = 5 if force else 60 if old else POLL_EVERY
+    if now - st.get("polled_at", 0) < wait:
+        return
+    DATA.mkdir(parents=True, exist_ok=True)
+    exes, got, note = find_claude(), {}, "no_cli"
+    if st.get("exe") in exes:                   # ưu tiên bản lần trước chạy được
+        exes.sort(key=lambda e: e != st["exe"])
+    for exe in exes:
+        got, err = ask_claude(exe, now)
+        if got:
+            note = None
+            break
+        note = err
+    with open(DATA / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        st = load(LIMITS, {})
+        st["polled_at"], st["note"] = now, note
+        if got:
+            st["exe"] = exe
+        for name, (pct, reset) in got.items():
+            put(st, name, pct, reset, now)
+        save(LIMITS, st)
+
+
+def update_limits(data, now):
+    """Nhiều session chạy song song, session để không vẫn gửi lại số cũ.
+    Nên chỉ nhận số nào KHÁC với lần gửi trước của chính session đó."""
+    rate = data.get("rate_limits") or {}
+    sid = str(data.get("session_id") or "?")
+    DATA.mkdir(parents=True, exist_ok=True)
+    with open(DATA / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        st = load(LIMITS, {})
+        sessions = st.setdefault("sessions", {})
+        seen = sessions.pop(sid, {})
+        changed = False
+        for name in WINDOWS:
+            w = rate.get(name) or {}
+            pct, reset = w.get("used_percentage"), w.get("resets_at")
+            if pct is None or reset is None or seen.get(name) == [pct, reset]:
+                continue
+            seen[name] = [pct, reset]
+            put(st, name, pct, reset, now)
+            changed = True
+        if changed:
+            sessions[sid] = seen
+            st["sessions"] = dict(list(sessions.items())[-50:])
+            save(LIMITS, st)
+    return st
+
+
+def hook():
+    raw = sys.stdin.read()
+    try:
+        data = json.loads(raw)
+        st = update_limits(data if isinstance(data, dict) else {}, time.time())
+    except Exception as e:                      # không bao giờ làm hỏng status line
+        st = {}
+        print("kim-xang-co-lao: %s" % e, file=sys.stderr)
+    prev = (load(PREV, {}) or {}).get("command")
+    if prev:                                    # giữ nguyên status line cũ của bạn
+        sys.stdout.flush()
+        sys.exit(subprocess.run(prev, shell=True, input=raw, text=True).returncode)
+    now = time.time()
+    parts = ["%s %d%%" % (tr(name), w["pct"]) for name in WINDOWS
+             for w in [(st.get("windows") or {}).get(name)] if w and (w["resets_at"] or 0) > now]
+    print(" · ".join(parts))
+
+
+# ---------- token ----------
+
+def parse_new(path, entry):
+    """Đọc phần log mới thêm kể từ lần trước. Mỗi response bị ghi lặp nhiều dòng
+    nên gộp theo message.id + requestId."""
+    size = path.stat().st_size
+    if size < entry.get("offset", 0):
+        entry = {}
+    offset = entry.get("offset", 0)
+    rec, cwd = entry.get("rec", {}), entry.get("cwd")
+    if size > offset:
+        with open(path, "rb") as f:
+            f.seek(offset)
+            for line in f:
+                if not line.endswith(b"\n"):
+                    break                       # dòng đang ghi dở, để lần sau
+                offset += len(line)
+                if cwd is not None and b'"usage"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                cwd = cwd or d.get("cwd")
+                m = d.get("message")
+                u = m.get("usage") if isinstance(m, dict) else None
+                if d.get("type") != "assistant" or not isinstance(u, dict) or m.get("model") == "<synthetic>":
+                    continue
+                try:
+                    ts = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+                except (KeyError, ValueError, AttributeError):
+                    continue
+                n = lambda k: int(u.get(k) or 0)
+                key = "%s|%s" % (m.get("id") or d.get("uuid"), d.get("requestId") or "")
+                new = [int(ts), m.get("model") or "?", n("input_tokens"), n("output_tokens"),
+                       n("cache_creation_input_tokens"), n("cache_read_input_tokens")]
+                old = rec.get(key)
+                if old:
+                    new = [old[0], new[1]] + [max(a, b) for a, b in zip(old[2:], new[2:])]
+                rec[key] = new
+    return {"offset": offset, "cwd": cwd, "rec": rec}
+
+
+def collect(now):
+    old, cache, cutoff = load(CACHE, {}), {}, now - (KEEP_DAYS + 1) * 86400
+    for p in sorted((CLAUDE / "projects").rglob("*.jsonl")):
+        try:
+            if p.stat().st_mtime >= cutoff:
+                cache[str(p)] = parse_new(p, old.get(str(p), {}))
+        except OSError:
+            continue
+    if cache != old:
+        save(CACHE, cache)
+    return cache
+
+
+def model_name(m):
+    parts = m.replace("claude-", "").split("-")
+    if parts[-1].isdigit() and len(parts[-1]) == 8:
+        parts.pop()
+    words = [p for p in parts if not p.isdigit()]
+    nums = [p for p in parts if p.isdigit()]
+    return " ".join([w.capitalize() for w in words] + ([".".join(nums)] if nums else []))
+
+
+def scan(force=False):
+    now = time.time()
+    poll_limits(now, force)
+    today = datetime.fromtimestamp(now).date()
+    days = [today - timedelta(days=i) for i in range(KEEP_DAYS - 1, -1, -1)]
+    zero = lambda: [0, 0]                       # [token, cache đọc lại]
+    per_day = defaultdict(zero)
+    spans = {"today": 1, "week": 7, "month": KEEP_DAYS}
+    agg = {s: {"total": zero(), "projects": defaultdict(zero), "models": defaultdict(zero)} for s in spans}
+    seen = set()
+    for path, f in collect(now).items():
+        project = f["cwd"] or Path(path).parent.name
+        for key, (ts, model, i, o, cw, cr) in f["rec"].items():
+            if key in seen:                     # session resume chép lại lịch sử
+                continue
+            seen.add(key)
+            day = datetime.fromtimestamp(ts).date()
+            age = (today - day).days
+            if not 0 <= age < KEEP_DAYS:
+                continue
+            buckets = [per_day[day]]
+            for s, n in spans.items():
+                if age < n:
+                    buckets += [agg[s]["total"], agg[s]["projects"][project], agg[s]["models"][model_name(model)]]
+            for b in buckets:
+                b[0] += i + o + cw
+                b[1] += cr
+
+    names = {p for a in agg.values() for p in a["projects"]}
+    base = defaultdict(set)
+    for p in names:
+        base[os.path.basename(p.rstrip("/")) or p].add(p)
+    def short(p):
+        b = os.path.basename(p.rstrip("/")) or p
+        return b if len(base[b]) == 1 else "/".join(p.rstrip("/").split("/")[-2:])
+    def rows(d, label=lambda x: x, top=8):
+        r = sorted(d.items(), key=lambda kv: -kv[1][0])
+        out = [{"id": k, "name": label(k), "tokens": v[0]} for k, v in r[:top]]
+        if len(r) > top:
+            out.append({"id": "…", "name": tr("rest", n=len(r) - top), "tokens": sum(v[0] for _, v in r[top:])})
+        return out
+
+    st = load(LIMITS, {})
+    wins = st.get("windows", {})
+    def limit(name):
+        w = wins.get(name)
+        return w and {"pct": float(w["pct"]), "resets_at": w["resets_at"],
+                      "expired": w["resets_at"] is not None and w["resets_at"] <= now}
+    print(json.dumps({
+        "five_hour": limit("five_hour"), "seven_day": limit("seven_day"),
+        "note": tr(st["note"]) if st.get("note") in NOTES else st.get("note"),
+        "updated_at": max([float(w["at"]) for w in wins.values()], default=None),
+        "days": [{"id": str(d), "label": d.strftime(tr("day")), "tokens": per_day[d][0], "cache_read": per_day[d][1]}
+                 for d in days[-14:]],
+        "ranges": {s: {"tokens": a["total"][0], "cache_read": a["total"][1],
+                       "projects": rows(a["projects"], short), "models": rows(a["models"])} for s, a in agg.items()},
+    }, ensure_ascii=False))
+
+
+# ---------- cài / gỡ hook ----------
+
+def edit_settings(fn):
+    path = Path(os.path.realpath(CLAUDE / "settings.json"))
+    cfg = {}
+    if path.exists() and path.read_text("utf-8").strip():
+        try:
+            cfg = json.loads(path.read_text("utf-8"))
+        except ValueError as e:
+            sys.exit(tr("bad_json", err=e))
+        DATA.mkdir(parents=True, exist_ok=True)
+        (DATA / ("settings.backup-%s.json" % time.strftime("%Y%m%d-%H%M%S"))).write_bytes(path.read_bytes())
+    if fn(cfg):
+        mode = path.stat().st_mode if path.exists() else 0o600
+        save(path, cfg, indent=2)
+        os.chmod(path, mode)
+
+
+def install():
+    def fn(cfg):
+        cur = cfg.get("statusLine") or {}
+        if HOOK_MARK in cur.get("command", ""):
+            return False
+        if cur:
+            save(PREV, cur)
+        elif PREV.exists():
+            PREV.unlink()
+        cfg["statusLine"] = dict(cur, type="command", command=HOOK_CMD)
+        return True
+    edit_settings(fn)
+    print(tr("hooked"))
+
+
+def uninstall():
+    def fn(cfg):
+        if HOOK_MARK not in (cfg.get("statusLine") or {}).get("command", ""):
+            return False
+        prev = load(PREV, None)
+        if prev:
+            cfg["statusLine"] = prev
+        else:
+            del cfg["statusLine"]
+        return True
+    edit_settings(fn)
+    print(tr("unhooked"))
+
+
+if __name__ == "__main__":
+    cmds = {"hook": hook, "scan": scan, "refresh": lambda: scan(True), "install": install, "uninstall": uninstall}
+    if len(sys.argv) != 2 or sys.argv[1] not in cmds:
+        sys.exit(__doc__)
+    cmds[sys.argv[1]]()
