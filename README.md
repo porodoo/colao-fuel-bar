@@ -28,8 +28,8 @@ You need:
 - Claude Code, signed in with a Claude subscription (run `claude`, then `/login`)
 
 ```bash
-git clone https://github.com/porodoo/kim-xang-co-lao.git
-cd kim-xang-co-lao
+git clone https://github.com/porodoo/claude-fuel-bar.git
+cd claude-fuel-bar
 bash install.sh
 ```
 

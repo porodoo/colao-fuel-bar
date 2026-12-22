@@ -26,8 +26,8 @@ Cần có:
 - Claude Code đã đăng nhập bằng gói Claude (chạy `claude`, rồi `/login`)
 
 ```bash
-git clone https://github.com/porodoo/kim-xang-co-lao.git
-cd kim-xang-co-lao
+git clone https://github.com/porodoo/claude-fuel-bar.git
+cd claude-fuel-bar
 bash install.sh
 ```
 
