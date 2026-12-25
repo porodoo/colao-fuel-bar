@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README-vi.md)
 
-A fuel gauge for your Claude limits, in the macOS menu bar.
+A fuel gauge for your Claude limits, in the macOS menu bar or next to the Windows clock.
 
 <img src="screenshot-en.png" width="369" alt="Kim Xăng Cờ Lao panel with the 5-hour and weekly limits, a 14-day token chart, and totals by project and model"><br><sub>Sample data</sub>
 
@@ -21,13 +21,11 @@ The token section only appears if you use Claude Code. If you only chat on the w
 
 ## Install
 
-You need:
+You need a paid Claude plan: Pro, Max, Ultra, Team or seat-based Enterprise. The Free plan doesn't work, because the app reads your limits through Claude Code and Free doesn't include it. Claude Code only has to be installed and signed in once. You don't have to use it.
 
-- macOS 13 or later
-- Xcode Command Line Tools (`xcode-select --install`)
-- A paid Claude plan: Pro, Max, Ultra, Team or seat-based Enterprise
+### Mac
 
-The Free plan doesn't work. The app reads your limits through Claude Code, and Free doesn't include it.
+You need macOS 13 or later and Xcode Command Line Tools (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/porodoo/colao-fuel-bar.git
@@ -35,7 +33,7 @@ cd colao-fuel-bar
 bash install.sh
 ```
 
-The script builds the app on your Mac, puts it in `~/Applications` and sets it to open at login. If Claude Code isn't on your Mac, the script offers to install it from claude.ai. If you aren't signed in, it opens your browser so you can sign in once. You don't have to use Claude Code. If the account has no limits to read, such as a Free account, the script stops without installing the app.
+The script builds the app on your Mac, puts it in `~/Applications` and sets it to open at login. If Claude Code isn't on your Mac, the script offers to install it from claude.ai. If you aren't signed in, it opens your browser so you can sign in. If the account has no limits to read, such as a Free account, the script stops without installing the app.
 
 | To | Run |
 |---|---|
@@ -43,12 +41,44 @@ The script builds the app on your Mac, puts it in `~/Applications` and sets it t
 | Uninstall | `bash install.sh uninstall` |
 | Stop it opening at login | System Settings → General → Login Items |
 
+### Windows
+
+You need Windows 10 (version 1809 or later) or Windows 11. Open PowerShell and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/porodoo/colao-fuel-bar/main/windows/install.ps1 | iex
+```
+
+The script downloads the app and sets it to start with Windows. It doesn't need Administrator rights. If Claude Code isn't on your PC, the script offers to install it from claude.ai. If you aren't signed in, click **Sign in to Claude** in the app's panel.
+
+The icon sits next to the clock. Click it to open the panel, or right-click it for a menu. Windows 11 often hides new icons: click the **^** arrow and drag the icon onto the taskbar. The number on the icon is your 5-hour percentage. Once the weekly limit reaches 80% and is the higher of the two, the icon shows that instead.
+
+| To | Do this |
+|---|---|
+| Update | Run the command above again |
+| Uninstall | `irm https://raw.githubusercontent.com/porodoo/colao-fuel-bar/main/windows/uninstall.ps1 \| iex` |
+| Stop it starting with Windows | Right-click the icon and untick **Start with Windows** |
+
+GitHub Actions builds the `.exe` from the source in the `windows` folder. It isn't code-signed, so a PC with Smart App Control turned on may block it. To build it yourself, install [Go](https://go.dev/dl/), open the `windows` folder and run:
+
+```powershell
+go build -ldflags "-H windowsgui" -o KimXangCoLao.exe .
+```
+
+The app can't read a Claude Code that is installed inside WSL.
+
 ## About the numbers
 
 - **Limits** cover everything you use Claude for, not only Claude Code. They refresh every 5 minutes, or when you click Refresh. Claude Code sometimes answers with numbers it saved earlier, for up to an hour, for example right after you use a limit reset. The app shows how old the numbers are. After you click Refresh it checks again every minute, for up to 15 minutes, until newer ones arrive.
-- **Tokens** cover Claude Code on this Mac only: input, output and cache writes. Cache reads are listed separately. This is an estimate from local logs, which can undercount.
+- **Tokens** cover Claude Code on this computer only: input, output and cache writes. Cache reads are listed separately. This is an estimate from local logs, which can undercount.
+
+The limits come from the text that `claude -p "/usage"` prints. If Claude Code changes that text, the limits will stop showing until the app is updated.
 
 ## Change the notifications
+
+Each threshold fires once per window.
+
+### Mac
 
 Edit `usage.py`, then run `bash install.sh` again.
 
@@ -59,7 +89,7 @@ Edit `usage.py`, then run `bash install.sh` again.
 | Change the sound | In `notify`, replace `Ping` with a name from `/System/Library/Sounds` |
 | Change the wording | The `alert` lines in `TEXT` |
 
-Each threshold fires once per window. The orange and red colors are set separately, in `main.swift` (`LimitView` and `renderTitle`).
+The orange and red colors are set separately, in `main.swift` (`LimitView` and `renderTitle`).
 
 **No notifications?** Run this:
 
@@ -69,14 +99,44 @@ osascript -e 'display notification "Test" with title "Kim Xăng Cờ Lao" sound 
 
 If nothing appears, open System Settings → Notifications and allow **Script Editor**, which is the name macOS uses for these notifications. Check your Focus mode too.
 
+### Windows
+
+Press **Win + R**, paste this and press Enter to open the settings file:
+
+```
+notepad "%LOCALAPPDATA%\KimXangCoLao\config.json"
+```
+
+| To | Edit |
+|---|---|
+| Change the thresholds | `"alerts": [50, 80, 95],` |
+| Turn them off | `"alerts": [],` |
+
+Save the file and click **Refresh** in the panel. You don't have to restart the app. Keep the comma at the end of the line: if the file has a mistake in it, the app uses the default numbers. To start over, delete the file and the app makes a new one.
+
+**No notifications?** Change it to `"alerts": [1],` then save and click **Refresh** to test. If nothing appears, open Settings → System → Notifications, turn on **Kim Xăng Cờ Lao** and turn off **Do not disturb**. Put your thresholds back when you're done.
+
 ## Change the timing
+
+### Mac
 
 | To | File | Edit |
 |---|---|---|
 | Check limits more or less often | `usage.py` | `POLL_EVERY = 300` (seconds, 30 or more) |
 | Read the token logs more or less often | `main.swift` | `timeInterval: 30` |
 
+### Windows
+
+In the same `config.json`, in seconds:
+
+| To | Edit |
+|---|---|
+| Check limits more or less often | `"limits_seconds": 300,` (30 or more) |
+| Read the token logs more or less often | `"tokens_seconds": 30` (5 or more) |
+
 ## Troubleshooting
+
+On Windows, the panel says what's wrong and has a button to sign in or see how to install Claude Code. On Mac:
 
 | The app says | Do this |
 |---|---|
@@ -84,16 +144,23 @@ If nothing appears, open System Settings → Notifications and allow **Script Ed
 | Claude Code isn't on this Mac | Run `bash install.sh` again and let it install Claude Code |
 | Claude Code returned no limits | Check that you signed in with a paid plan, not a Free account or an API key |
 
-The limits come from the text that `claude -p "/usage"` prints. If Claude Code changes that text, the limits will stop showing until the app is updated.
+## What it touches on your computer
 
-## What it touches on your Mac
+Mac:
 
 - `~/Applications/Kim Xang Co Lao.app`: the app
 - `~/.kim-xang-co-lao/`: cached numbers, language choice and settings backups
 - `~/.claude/settings.json`: only if you use Claude Code, adds a `statusLine` entry so limits update while you work in a terminal. Your existing status line keeps working and is restored when you uninstall.
 - `~/Library/LaunchAgents/io.github.porodoo.kim-xang-co-lao.plist`: opens the app at login
 
-The app makes no network requests of its own and never reads your Claude login. It reads one entry in `~/.claude.json`: the numbers Claude Code last saved and when it saved them. Claude Code may contact Anthropic when the app asks it for your limits.
+Windows:
+
+- `%LOCALAPPDATA%\KimXangCoLao\`: the app, its settings file, cached numbers and language choice
+- The `KimXangCoLao` value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`: starts the app with Windows
+- The `Kim Xang Co Lao` shortcut in the Start Menu
+- It doesn't change your Claude Code settings
+
+The app makes no network requests of its own and never reads your Claude login. It reads one entry in `.claude.json` in your user folder: the numbers Claude Code last saved and when it saved them. Claude Code may contact Anthropic when the app asks it for your limits.
 
 ## License
 
