@@ -45,7 +45,7 @@ The script builds the app on your Mac, puts it in `~/Applications` and sets it t
 
 ## About the numbers
 
-- **Limits** cover everything you use Claude for, not only Claude Code. They refresh every 5 minutes, or when you click Refresh.
+- **Limits** cover everything you use Claude for, not only Claude Code. They refresh every 5 minutes, or when you click Refresh. Claude Code sometimes answers with numbers it saved earlier, for up to an hour, for example right after you use a limit reset. The app shows how old the numbers are. After you click Refresh it checks again every minute, for up to 15 minutes, until newer ones arrive.
 - **Tokens** cover Claude Code on this Mac only: input, output and cache writes. Cache reads are listed separately. This is an estimate from local logs, which can undercount.
 
 ## Change the notifications
@@ -93,7 +93,7 @@ The limits come from the text that `claude -p "/usage"` prints. If Claude Code c
 - `~/.claude/settings.json`: only if you use Claude Code, adds a `statusLine` entry so limits update while you work in a terminal. Your existing status line keeps working and is restored when you uninstall.
 - `~/Library/LaunchAgents/io.github.porodoo.kim-xang-co-lao.plist`: opens the app at login
 
-The app makes no network requests of its own and never reads your Claude login. Claude Code may contact Anthropic when the app asks it for your limits.
+The app makes no network requests of its own and never reads your Claude login. It reads one entry in `~/.claude.json`: the numbers Claude Code last saved and when it saved them. Claude Code may contact Anthropic when the app asks it for your limits.
 
 ## License
 

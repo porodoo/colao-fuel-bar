@@ -43,7 +43,7 @@ Script sẽ build app ngay trên máy bạn, bỏ vào `~/Applications` và cho 
 
 ## Đọc số
 
-- **Hạn mức** tính mọi thứ bạn dùng với Claude, không riêng Claude Code. App lấy lại số mỗi 5 phút, hoặc khi bạn bấm Làm mới.
+- **Hạn mức** tính mọi thứ bạn dùng với Claude, không riêng Claude Code. App lấy lại số mỗi 5 phút, hoặc khi bạn bấm Làm mới. Claude Code đôi khi trả lời bằng số nó lưu sẵn, có thể cũ tới 1 giờ, ví dụ ngay sau khi bạn dùng lượt Reset. App ghi rõ số đang cũ bao lâu. Sau khi bấm Làm mới, app tự hỏi lại mỗi phút, tối đa 15 phút, tới khi có số mới.
 - **Token** chỉ tính Claude Code trên máy này: input, output và ghi cache. Token đọc lại từ cache ghi riêng. Đây là số ước lượng theo log trên máy, có thể thấp hơn thực tế.
 
 ## Chỉnh thông báo
@@ -91,7 +91,7 @@ App đọc hạn mức từ chữ mà lệnh `claude -p "/usage"` in ra. Nếu C
 - `~/.claude/settings.json`: chỉ khi bạn có xài Claude Code, thêm mục `statusLine` để hạn mức cập nhật ngay lúc bạn làm trong terminal. Status line cũ của bạn vẫn chạy, gỡ app thì trả lại như trước.
 - `~/Library/LaunchAgents/io.github.porodoo.kim-xang-co-lao.plist`: tự mở khi đăng nhập máy
 
-App không tự gọi mạng và không đọc thông tin đăng nhập Claude của bạn. Khi app hỏi hạn mức, Claude Code có thể gọi về Anthropic.
+App không tự gọi mạng và không đọc thông tin đăng nhập Claude của bạn. App có đọc một mục trong `~/.claude.json`: số hạn mức Claude Code lưu lần gần nhất và giờ lưu. Khi app hỏi hạn mức, Claude Code có thể gọi về Anthropic.
 
 ## Giấy phép
 

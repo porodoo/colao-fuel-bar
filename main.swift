@@ -64,6 +64,7 @@ struct Usage: Decodable {
     let updated_at: Double?
     let note: String?
     let has_tokens: Bool
+    let waiting: Bool
     let days: [Day]
     let ranges: [String: Period]
 }
@@ -336,6 +337,12 @@ struct ContentView: View {
                 }
             }
             if let u = store.usage {
+                if u.waiting {
+                    Text(t("Claude Code chưa có số mới hơn. App đang tự hỏi lại mỗi phút.",
+                           "Claude Code has no newer numbers yet. Checking again every minute."))
+                        .font(.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 // Gói Ultra không có hạn mức 5 giờ: có số tuần mà không có số này thì ẩn dòng này
                 if u.five_hour != nil || u.seven_day == nil {
                     LimitView(title: t("Phiên 5 giờ", "5-hour session"), limit: u.five_hour, now: store.now)

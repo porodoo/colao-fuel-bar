@@ -17,6 +17,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ALERTS = [80, 95]   # mốc % bắn thông báo, mỗi mốc 1 lần / chu kỳ (notify at these %)
+RETRY_FOR = 900     # sau khi bấm Làm mới mà chưa có số mới: hỏi lại mỗi phút, tối đa 15 phút
 KEEP_DAYS = 30
 POLL_EVERY = 300    # bao nhiêu giây hỏi lại hạn mức 1 lần (seconds between limit checks)
 
@@ -45,7 +46,7 @@ TEXT = {
         "no_plan": "Tài khoản đang đăng nhập không có hạn mức để đọc (gói Free hoặc API key), nên app chưa được cài.\nCó tài khoản trả phí khác thì đăng nhập lại bằng lệnh dưới đây, rồi chạy lại bash install.sh:\n  \"{exe}\" auth login",
         "ask_install": "Tải và cài từ claude.ai luôn không? [Y/n] ",
         "login_now": "Trình duyệt sắp mở, bạn đăng nhập Claude ở đó. Chỉ cần làm một lần.",
-        "check": "Hạn mức đã dùng: {s}",
+        "check": "Hạn mức đã dùng: {s} (số lấy lúc {at})",
         "bad_json": "settings.json đang lỗi JSON ({err}). File này chưa bị sửa gì, bạn chỉnh cho đúng rồi chạy lại.",
         "hooked": "Đã gắn hook vào ~/.claude/settings.json",
         "unhooked": "Đã gỡ hook khỏi ~/.claude/settings.json",
@@ -64,7 +65,7 @@ TEXT = {
         "no_plan": "The signed-in account has no limits to read (Free plan or API key), so the app wasn't installed.\nIf you have a paid account, sign in with the command below, then run bash install.sh again:\n  \"{exe}\" auth login",
         "ask_install": "Download and install it from claude.ai now? [Y/n] ",
         "login_now": "Your browser is about to open. Sign in to Claude there. You only do this once.",
-        "check": "Limits used: {s}",
+        "check": "Limits used: {s} (as of {at})",
         "bad_json": "settings.json is not valid JSON ({err}). It was left unchanged. Fix it, then run this again.",
         "hooked": "Added the hook to ~/.claude/settings.json",
         "unhooked": "Removed the hook from ~/.claude/settings.json",
@@ -105,8 +106,13 @@ def notify(text):
         pass
 
 
-def put(st, name, pct, reset, now):
-    st.setdefault("windows", {})[name] = {"pct": pct, "resets_at": reset, "at": now}
+def put(st, name, pct, reset, now, at=None):
+    """at: lúc Claude Code thật sự lấy số này về, có thể cũ hơn now."""
+    at = now if at is None else at
+    old = st.setdefault("windows", {}).get(name) or {}
+    if at < old.get("at", 0):
+        return                                  # đang có số mới hơn, đừng ghi đè bằng số cũ
+    st["windows"][name] = {"pct": pct, "resets_at": reset, "at": at}
     if reset is None or reset <= now:
         return
     alerted = st.setdefault("alerted", {})
@@ -114,7 +120,9 @@ def put(st, name, pct, reset, now):
     # lệch vài giây vẫn coi là cùng chu kỳ
     done = last.get("level", 0) if abs(last.get("resets_at", 0) - reset) < 120 else 0
     hit = max([a for a in ALERTS if pct >= a] or [0])
-    if hit > done:
+    if hit < done:                              # vừa dùng Reset giữa chu kỳ: lần sau chạm mốc phải báo lại
+        alerted[name] = {"resets_at": reset, "level": hit}
+    elif hit > done:
         alerted[name] = {"resets_at": reset, "level": hit}
         when = datetime.fromtimestamp(reset).strftime(tr("when"))
         notify(tr("alert", win=tr(name), pct=int(pct), when=when))
@@ -223,32 +231,55 @@ def ask_claude(exe, now):
     return {}, "no_data"
 
 
+def taken_at(got, now):
+    """Claude Code hay trả lời bằng số nó lưu sẵn (tới 1 giờ) mà không nói gì.
+    Giờ lấy thật nằm trong ~/.claude.json, chỉ đọc đúng mục đó."""
+    try:
+        snap = json.loads((HOME / ".claude.json").read_text("utf-8"))["cachedUsageUtilization"]
+        at, use = float(snap["fetchedAtMs"]) / 1000, snap["utilization"]
+        for name, (pct, _) in got.items():
+            saved = (use.get(name) or {}).get("utilization")
+            if saved is not None and abs(float(saved) - pct) >= 1:
+                return now                      # khác số lưu sẵn, tức là số mới
+        return min(at, now)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return now                              # bản Claude Code không lưu mục này
+
+
 def poll_limits(now, force=False):
     st = load(LIMITS, {})
+    want = now if force else st.get("want", 0)  # lần bấm Làm mới chưa được đáp ứng
+    waiting = 0 < now - want < RETRY_FOR
     old = [w for w in st.get("windows", {}).values() if w["resets_at"] and w["resets_at"] <= now]
-    wait = 5 if force else 60 if old else POLL_EVERY
-    if now - st.get("polled_at", 0) < wait:
+    wait = 5 if force else 60 if old or waiting else POLL_EVERY
+    due = now - st.get("polled_at", 0) >= wait
+    if not due and not force:
         return
     DATA.mkdir(parents=True, exist_ok=True)
-    exes, got, note = find_claude(), {}, "no_cli"
-    if st.get("exe") in exes:                   # ưu tiên bản lần trước chạy được
-        exes.sort(key=lambda e: e != st["exe"])
-    for exe in exes:
-        got, err = ask_claude(exe, now)
-        if got:
-            note = None
-            break
-        note = err
+    got, note, exe, at = {}, st.get("note"), None, 0
+    if due:
+        exes, note = find_claude(), "no_cli"
+        if st.get("exe") in exes:               # ưu tiên bản lần trước chạy được
+            exes.sort(key=lambda e: e != st["exe"])
+        for exe in exes:
+            got, err = ask_claude(exe, now)
+            if got:
+                note = None
+                break
+            note = err
+        at = taken_at(got, max(now, time.time())) if got else 0
     with open(DATA / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         st = load(LIMITS, {})
-        st["polled_at"], st["note"] = now, note
+        st["want"] = 0 if at >= want or note or now - want >= RETRY_FOR else want
+        if due:
+            st["polled_at"], st["note"] = now, note
         if got:
             st["exe"] = exe
             if "five_hour" not in got:          # gói Ultra không có hạn mức 5 giờ
                 st.get("windows", {}).pop("five_hour", None)
         for name, (pct, reset) in got.items():
-            put(st, name, pct, reset, now)
+            put(st, name, pct, reset, now, at)
         save(LIMITS, st)
 
 
@@ -418,6 +449,7 @@ def scan(force=False):
                       "expired": w["resets_at"] is not None and w["resets_at"] <= now}
     print(json.dumps({
         "five_hour": limit("five_hour"), "seven_day": limit("seven_day"),
+        "waiting": now - st.get("want", 0) < RETRY_FOR,
         "has_tokens": sum(agg["month"]["total"]) > 0,
         "note": tr(st["note"]) if st.get("note") in NOTES else st.get("note"),
         "updated_at": max([float(w["at"]) for w in wins.values()], default=None),
@@ -486,7 +518,9 @@ def check():
     poll_limits(time.time(), True)
     st = load(LIMITS, {})
     note = st.get("note")
-    print(tr(note) if note in NOTES else tr("check", s=summary(st)))
+    at = max([w["at"] for w in st.get("windows", {}).values()], default=0)
+    print(tr(note) if note in NOTES else
+          tr("check", s=summary(st), at=datetime.fromtimestamp(at).strftime("%H:%M")))
 
 
 def install():
