@@ -85,6 +85,31 @@ func TestXemThu(t *testing.T) {
 	}
 }
 
+func TestMauSoPhanTram(t *testing.T) {
+	for _, dark := range []bool{true, false} {
+		for _, c := range []struct {
+			pct, reset float64
+			s          string
+			lvl        int
+		}{{64, 2000, "64%", 0}, {79.9, 2000, "79%", 0}, {80, 2000, "80%", 1}, {94.9, 2000, "94%", 1}, {95, 2000, "95%", 2}, {100, 2000, "100%", 2}, {99, 500, "–", 0}} {
+			v := view{Lang: "vi", Dark: dark, Now: 1000, Loaded: true, Week: &window{Pct: c.pct, ResetsAt: &c.reset, At: 990}}
+			p := v.pal()
+			ops, _, _ := layout(&v, guess)
+			n := 0
+			for _, o := range ops {
+				if o.s == c.s && o.align == 2 {
+					if n++; o.col != [...]uint32{p.text, p.warn, p.bad}[c.lvl] {
+						t.Errorf("%v%% nền tối %v: màu %06x", c.pct, dark, o.col)
+					}
+				}
+			}
+			if n != 1 {
+				t.Errorf("%v%%: thấy %d số %q", c.pct, n, c.s)
+			}
+		}
+	}
+}
+
 func TestSoTrenIcon(t *testing.T) {
 	now := 1000.0
 	w := func(pct, reset float64) *window { return &window{Pct: pct, ResetsAt: &reset} }

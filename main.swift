@@ -201,6 +201,12 @@ struct LimitView: View {
         return .accentColor
     }
 
+    // gần chạm hạn mức thì số % cũng đổi màu như thanh bên dưới
+    private var valueColor: Color {
+        guard let l = limit, !expired, l.pct >= 80 else { return .primary }
+        return color
+    }
+
     private var note: String {
         guard let l = limit else { return t("Chưa lấy được số", "No data yet") }
         if expired { return t("Đã qua giờ reset, đang chờ số mới", "Past reset time, waiting for new data") }
@@ -224,7 +230,7 @@ struct LimitView: View {
             HStack {
                 Text(title).fontWeight(.medium)
                 Spacer()
-                Text(value).fontWeight(.semibold).monospacedDigit()
+                Text(value).fontWeight(.semibold).monospacedDigit().foregroundColor(valueColor)
             }
             Bar(fraction: fraction, color: color)
             Text(note).font(.caption).foregroundColor(.secondary)
