@@ -41,6 +41,32 @@ func (c *canvas) roundRect(x, y, w, h, r float64, col uint32) {
 	})
 }
 
+// hundred vẽ số 100 lên icon. Ba chữ số viết bằng font thì tràn ra mép ở cỡ 16, 20.
+func (c *canvas) hundred() {
+	const white = 0xFFFFFF
+	k := float64(c.w) / 16
+	px := func(v float64) float64 { return math.Round(v * k) } // tròn điểm ảnh thì mới nét
+	flag, stem, gap, wide := px(1), px(2), math.Floor(k+0.25), px(4)
+	top, high := px(4), px(12)-px(4)
+	x := math.Floor((float64(c.w)-flag-stem-2*gap-2*wide)/2) + flag
+	c.roundRect(x, top, stem, high, 0, white)
+	ax, ay, bx, by := x+0.5*k, top+0.65*k, -flag-0.1*k, 1.2*k // nét xiên của số 1
+	c.shape(0, top-k, x+stem, top+high, white, func(px, py float64) float64 {
+		t := math.Max(0, math.Min(1, ((px-ax)*bx+(py-ay)*by)/(bx*bx+by*by)))
+		return math.Hypot(px-ax-bx*t, py-ay-by*t) - 0.65*k
+	})
+	x += stem
+	for i := 0; i < 2; i++ {
+		x += gap
+		cx, cy, r := x+wide/2, top+high/2, wide/2
+		c.shape(x-1, top-1, x+wide+1, top+high+1, white, func(px, py float64) float64 {
+			d := math.Hypot(px-cx, math.Max(math.Abs(py-cy)-high/2+r, 0)) - r
+			return math.Max(d, -d-1.2*k) // chỉ giữ phần viền
+		})
+		x += wide
+	}
+}
+
 // gauge: icon của app, đồng hồ xăng.
 func gauge(size int) *canvas {
 	c, k := newCanvas(size, size), float64(size)/40

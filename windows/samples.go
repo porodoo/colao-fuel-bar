@@ -19,7 +19,7 @@ func samples() []sample {
 	tok := tokens{Has: true, Spans: map[string]*span{
 		"today": {N: 1300000, C: 57100000, Projects: []row{{Name: "web-shop", N: 1300000}}, Models: []row{{Name: "Opus 5.6", N: 1300000}}},
 		"week":  {},
-		"month": {N: 26400000, C: 1400000000, Projects: []row{{Name: "web-shop", N: 8500000}, {Name: "mobile-app", N: 6700000}, {Name: "ten-project-dai-de-xem-cat-chu", N: 3700000},
+		"month": {N: 26400000, C: 1400000000, Projects: []row{{Name: "web-shop", N: 8500000}, {Name: "mobile-app", N: 6700000}, {Name: "customer-support-dashboard", N: 3700000},
 			{Name: "api-gateway", N: 3000000}, {Name: "landing", N: 2100000}, {Name: "docs", N: 1500000}, {Name: "scripts", N: 600000}, {Name: "blog", N: 200000}, {ID: "…", N: 100000, More: 3}},
 			Models: []row{{Name: "Opus 5.6", N: 25000000}, {Name: "Haiku 5.5", N: 1400000}}}}}
 	for i, k := range []int64{970, 1050, 910, 510, 400, 1030, 1080, 940, 1110, 1000, 560, 420, 1020, 1600} {
@@ -29,6 +29,7 @@ func samples() []sample {
 	with := func(name string, f func(v *view)) sample { v := base; f(&v); return sample{name, v} }
 	return []sample{
 		with("day-du-toi", func(v *view) { v.Tok = tok }),
+		with("day-du-toi-en", func(v *view) { v.Tok, v.Lang = tok, "en" }),
 		with("day-du-sang-en", func(v *view) { v.Tok, v.Dark, v.Lang, v.Span, v.Hot = tok, false, "en", "today", "d9" }),
 		with("khong-xai-claude-code", func(v *view) { v.Five = &window{82, at(25, 16, 50), n - 20}; v.Hot = "refresh" }),
 		with("cho-so-moi", func(v *view) {

@@ -252,7 +252,7 @@ func (d *dib) save(path string) error {
 	return png.Encode(f, m)
 }
 
-type fontKey struct{ px, width, weight, quality int }
+type fontKey struct{ px, weight, quality int }
 
 var fonts = map[fontKey]uintptr{} // chỉ dùng ở luồng giao diện
 
@@ -260,14 +260,14 @@ func font(k fontKey) uintptr {
 	if f := fonts[k]; f != 0 {
 		return f
 	}
-	f, _, _ := pCreateFont.Call(i32(-k.px), i32(k.width), 0, 0, uintptr(k.weight), 0, 0, 0, 1, 0, 0, uintptr(k.quality), 0, uintptr(unsafe.Pointer(wstr("Segoe UI"))))
+	f, _, _ := pCreateFont.Call(i32(-k.px), 0, 0, 0, uintptr(k.weight), 0, 0, 0, 1, 0, 0, uintptr(k.quality), 0, uintptr(unsafe.Pointer(wstr("Segoe UI"))))
 	fonts[k] = f
 	return f
 }
 
 const (
 	dtCenter, dtRight, dtVCenter, dtWrap, dtSingle = 0x1, 0x2, 0x4, 0x10, 0x20
-	dtCalc, dtNoPrefix, dtEllipsis                 = 0x400, 0x800, 0x8000
+	dtNoClip, dtCalc, dtNoPrefix, dtEllipsis       = 0x100, 0x400, 0x800, 0x8000
 	clearType, grayscale                           = 5, 4
 )
 
@@ -287,7 +287,7 @@ func draw(v *view, scale float64) (*dib, []hit) {
 	probe := newDIB(1, 1)
 	ops, hits, height := layout(v, func(s string, size float64, weight int, w float64) float64 {
 		r := rect{0, 0, int32(w * scale), 0}
-		drawText(probe.dc, s, &r, font(fontKey{fontPx(size, scale), 0, weight, clearType}), 0, dtWrap|dtCalc)
+		drawText(probe.dc, s, &r, font(fontKey{fontPx(size, scale), weight, clearType}), 0, dtWrap|dtCalc)
 		return math.Ceil(float64(r.b) / scale)
 	})
 	probe.free()
@@ -304,13 +304,13 @@ func draw(v *view, scale float64) (*dib, []hit) {
 	for _, o := range ops {
 		if o.text {
 			r := rect{int32(math.Round(o.x * scale)), int32(math.Round(o.y * scale)), int32(math.Round((o.x + o.w) * scale)), int32(math.Round((o.y + o.h) * scale))}
-			flags := uintptr(dtSingle | dtVCenter | dtEllipsis)
+			flags := uintptr(dtSingle | dtVCenter | dtEllipsis | dtNoClip) // không cắt chân chữ g, y và dấu tiếng Việt
 			if o.wrap {
 				flags = dtWrap
 				r.b += int32(4 * scale)
 			}
 			flags |= [...]uintptr{0, dtCenter, dtRight}[o.align]
-			drawText(d.dc, o.s, &r, font(fontKey{fontPx(o.size, scale), 0, o.weight, clearType}), o.col, flags)
+			drawText(d.dc, o.s, &r, font(fontKey{fontPx(o.size, scale), o.weight, clearType}), o.col, flags)
 		}
 	}
 	pGdiFlush.Call()
@@ -322,9 +322,9 @@ func badge(s string, lvl, size int) *canvas {
 	c := newCanvas(size, size)
 	n := float64(size)
 	c.roundRect(0, 0, n, n, n*0.22, map[int]uint32{-1: 0x6B6E75, 0: 0x2F6FED, 1: 0xD97706, 2: 0xDC3238}[lvl])
-	px, width := int(math.Round(n*0.74)), 0
-	if len([]rune(s)) > 2 {
-		px, width = int(math.Round(n*0.64)), int(math.Round(n*0.29))
+	if s == "100" {
+		c.hundred()
+		return c
 	}
 	d := newDIB(size, size) // chữ trắng trên nền đen, độ sáng chính là độ phủ
 	defer d.free()
@@ -332,7 +332,7 @@ func badge(s string, lvl, size int) *canvas {
 		d.px[i] = 0
 	}
 	r := rect{int32(-size), int32(-size), int32(2 * size), int32(2*size) - int32(size/16)}
-	drawText(d.dc, s, &r, font(fontKey{px, width, 600, grayscale}), 0xFFFFFF, dtSingle|dtVCenter|dtCenter)
+	drawText(d.dc, s, &r, font(fontKey{int(math.Round(n * 0.72)), 600, grayscale}), 0xFFFFFF, dtSingle|dtVCenter|dtCenter)
 	pGdiFlush.Call()
 	for i, p := range d.px {
 		c.blend(i%size, i/size, 0xFFFFFF, float64(p>>8&255)/255)

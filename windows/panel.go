@@ -149,7 +149,7 @@ func (v *view) badge() (string, int) {
 	if w == nil {
 		return "–", -1
 	}
-	return strconv.Itoa(int(w.Pct)), level(w.Pct)
+	return strconv.Itoa(int(math.Min(w.Pct, 100))), level(w.Pct)
 }
 
 func (v *view) tip() string {
