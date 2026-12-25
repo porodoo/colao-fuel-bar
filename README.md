@@ -4,7 +4,7 @@
 
 A fuel gauge for your Claude limits, in the macOS menu bar or next to the Windows clock.
 
-<img src="screenshot-en.png" width="369" alt="Kim Xăng Cờ Lao panel with the 5-hour and weekly limits, a 14-day token chart, and totals by project and model"><br><sub>Sample data</sub>
+<img src="screenshot-en.png" width="369" align="top" alt="Kim Xăng Cờ Lao on a Mac: the 5-hour and weekly limits, a 14-day token chart, and totals by project and model"> <img src="screenshot-windows-en.png" width="340" align="top" alt="Kim Xăng Cờ Lao on Windows, showing the same information as on a Mac"><br><sub>On Mac and on Windows, with sample data</sub>
 
 *Kim xăng* is Vietnamese for the needle on a fuel gauge. *Cờ Lao* is how "Claude" sounds when read in Vietnamese.
 

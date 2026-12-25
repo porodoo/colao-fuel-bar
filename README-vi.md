@@ -4,7 +4,7 @@
 
 Kim xăng cho Claude, nằm trên thanh menu của Mac hoặc cạnh đồng hồ của Windows: liếc qua là biết còn xài được nhiêu.
 
-<img src="screenshot-vi.png" width="369" alt="Bảng Kim Xăng Cờ Lao: hạn mức phiên 5 giờ và tuần, biểu đồ token 14 ngày, tổng theo project và model"><br><sub>Số liệu minh hoạ</sub>
+<img src="screenshot-vi.png" width="369" align="top" alt="Kim Xăng Cờ Lao trên Mac: hạn mức phiên 5 giờ và tuần, biểu đồ token 14 ngày, tổng theo project và model"> <img src="screenshot-windows-vi.png" width="340" align="top" alt="Kim Xăng Cờ Lao trên Windows, cùng nội dung như bản Mac"><br><sub>Bản Mac và bản Windows, số liệu minh hoạ</sub>
 
 > App cá nhân, không phải sản phẩm của Anthropic và không được Anthropic bảo trợ. Claude là nhãn hiệu của Anthropic.
 
