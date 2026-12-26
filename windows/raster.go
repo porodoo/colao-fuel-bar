@@ -90,3 +90,30 @@ func gauge(size int) *canvas {
 	})
 	return c
 }
+
+// icon vẽ cái ghim hoặc dấu X trong ô vuông. Ghim nghiêng là chưa ghim, ghim đứng tô kín là đang ghim.
+func (c *canvas) icon(kind string, x, y, size float64, col uint32) {
+	lines := [][4]float64{{4, 4, 12, 12}, {12, 4, 4, 12}}
+	if kind != "x" {
+		lines = [][4]float64{{5.2, 1.8, 10.8, 1.8}, {6.1, 1.8, 6.1, 5.8}, {6.1, 5.8, 4, 8.3}, {4, 8.3, 4, 9.6}, {4, 9.6, 12, 9.6},
+			{12, 9.6, 12, 8.3}, {12, 8.3, 9.9, 5.8}, {9.9, 5.8, 9.9, 1.8}, {8, 9.6, 8, 14.4}}
+	}
+	k, sin, cos := size/16, 0.0, 1.0
+	if kind == "pin" {
+		sin, cos = math.Sincos(42 * math.Pi / 180)
+	}
+	c.shape(x, y, x+size, y+size, col, func(px, py float64) float64 {
+		u, v := (px-x)/k-8, (py-y)/k-8
+		u, v = u*cos+v*sin+8, v*cos-u*sin+8
+		d := math.Inf(1)
+		for _, l := range lines {
+			bx, by := l[2]-l[0], l[3]-l[1]
+			t := math.Max(0, math.Min(1, ((u-l[0])*bx+(v-l[1])*by)/(bx*bx+by*by)))
+			d = math.Min(d, math.Hypot(u-l[0]-bx*t, v-l[1]-by*t)-0.65)
+		}
+		if half := 1.9 + math.Max(0, math.Min(1, (v-5.8)/2.5))*2.1; kind == "pinned" && v > 1.8 && v < 9.6 && math.Abs(u-8) < half {
+			d = math.Min(d, -1)
+		}
+		return d * k
+	})
+}

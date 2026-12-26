@@ -50,6 +50,12 @@ var (
 	pGetClientRect      = user32.NewProc("GetClientRect")
 	pGetWindowRect      = user32.NewProc("GetWindowRect")
 	pGetCursorPos       = user32.NewProc("GetCursorPos")
+	pSetCursorPos       = user32.NewProc("SetCursorPos")
+	pSetCapture         = user32.NewProc("SetCapture")
+	pReleaseCapture     = user32.NewProc("ReleaseCapture")
+	pUpdateWindow       = user32.NewProc("UpdateWindow")
+	pIsWindowVisible    = user32.NewProc("IsWindowVisible")
+	pSendMessage        = user32.NewProc("SendMessageW")
 	pLoadCursor         = user32.NewProc("LoadCursorW")
 	pTrackMouseEvent    = user32.NewProc("TrackMouseEvent")
 	pMonitorFromRect    = user32.NewProc("MonitorFromRect")
@@ -291,13 +297,32 @@ func draw(v *view, scale float64) (*dib, []hit) {
 		return math.Ceil(float64(r.b) / scale)
 	})
 	probe.free()
-	d := newDIB(int(math.Round(panelW*scale)), int(math.Round(height*scale)))
+	return render(v, ops, panelW, height, scale), hits
+}
+
+// drawPin vẽ ô ghim. edge: tự kẻ viền, vì Windows 10 không viền giùm.
+func drawPin(v *view, bar int, edge bool, scale float64) (*dib, []hit) {
+	ops, hits, height := pinLayout(v, bar)
+	d := render(v, ops, pinW, height, scale)
+	if edge {
+		w, h, col := float64(d.w), float64(d.h), v.pal().hot
+		for _, r := range [][4]float64{{0, 0, w, 1}, {0, h - 1, w, 1}, {0, 0, 1, h}, {w - 1, 0, 1, h}} {
+			d.roundRect(r[0], r[1], r[2], r[3], 0, col)
+		}
+	}
+	return d, hits
+}
+
+func render(v *view, ops []op, width, height, scale float64) *dib {
+	d := newDIB(int(math.Round(width*scale)), int(math.Round(height*scale)))
 	bg := v.pal().bg | 0xFF000000
 	for i := range d.px {
 		d.px[i] = bg
 	}
 	for _, o := range ops {
-		if !o.text {
+		if o.icon != "" {
+			d.icon(o.icon, o.x*scale, o.y*scale, o.w*scale, o.col)
+		} else if !o.text {
 			d.roundRect(o.x*scale, o.y*scale, o.w*scale, math.Max(1, o.h*scale), o.r*scale, o.col)
 		}
 	}
@@ -314,7 +339,7 @@ func draw(v *view, scale float64) (*dib, []hit) {
 		}
 	}
 	pGdiFlush.Call()
-	return d, hits
+	return d
 }
 
 // badge vẽ ô vuông có số để đặt cạnh đồng hồ.

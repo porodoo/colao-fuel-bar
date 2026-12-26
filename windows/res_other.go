@@ -72,11 +72,11 @@ func node(key string, value []byte, text bool, kids ...[]byte) []byte {
 	return out
 }
 
-const version = "1.1" // đổi luôn 2 số trong fixed bên dưới
+const version = "1.2" // đổi luôn 2 số trong fixed bên dưới
 
 func versionInfo() []byte {
 	fixed := &bytes.Buffer{}
-	binary.Write(fixed, le, [13]uint32{0xFEEF04BD, 0x10000, 1<<16 | 1, 0, 1<<16 | 1, 0, 0x3F, 0, 0x40004, 1})
+	binary.Write(fixed, le, [13]uint32{0xFEEF04BD, 0x10000, 1<<16 | 2, 0, 1<<16 | 2, 0, 0x3F, 0, 0x40004, 1})
 	str := func(k, v string) []byte { return node(k, wide(v), true) }
 	const name = "Kim Xăng Cờ Lao"
 	return node("VS_VERSION_INFO", fixed.Bytes(), false,

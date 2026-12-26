@@ -49,15 +49,22 @@ func TestManHinhThap(t *testing.T) {
 func TestXemThu(t *testing.T) {
 	measure := guess
 	out := `<body style="margin:20px;background:#5b7285;display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;font-family:'Segoe UI',Inter">`
-	for _, s := range samples() {
-		v := s.v
+	for i, s := range append(samples(), pinSamples()...) {
+		v, width := s.v, panelW
 		ops, hits, h := layout(&v, measure)
-		out += fmt.Sprintf(`<div><svg width="340" height="%.0f" style="border-radius:8px"><rect width="340" height="100%%" fill="#%06x"/>`, h, v.pal().bg)
+		if i >= len(samples()) {
+			width = pinW
+			ops, hits, h = pinLayout(&v, s.bar)
+		}
+		out += fmt.Sprintf(`<div><svg width="%.0f" height="%.0f" style="border-radius:8px"><rect width="100%%" height="100%%" fill="#%06x"/>`, width, h, v.pal().bg)
 		for _, o := range ops {
-			if o.y < 0 || o.x < 0 || o.x+o.w > panelW+0.01 || o.y+o.h > h+0.01 {
+			if o.y < 0 || o.x < 0 || o.x+o.w > width+0.01 || o.y+o.h > h+0.01 {
 				t.Errorf("%s: tràn khung %+v", s.name, o)
 			}
 			switch {
+			case o.icon != "":
+				out += fmt.Sprintf(`<g transform="translate(%.1f %.1f) scale(%.3f)" stroke="#%06x" fill="none" stroke-width="1.3"><path d="%s"/></g>`, o.x, o.y, o.w/16, o.col,
+					map[string]string{"x": "M4 4l8 8M12 4l-8 8", "pin": "M5.2 1.8h5.6M6.1 1.8v4L4 8.3v1.3h8V8.3L9.9 5.8v-4M8 9.6v4.8", "pinned": "M5.2 1.8h5.6M6.1 1.8v4L4 8.3v1.3h8V8.3L9.9 5.8v-4M8 9.6v4.8"}[o.icon])
 			case !o.text:
 				out += fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" fill="#%06x"/>`, o.x, o.y, o.w, o.h, o.r, o.col)
 			case o.wrap:

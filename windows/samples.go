@@ -5,6 +5,7 @@ import "time"
 type sample struct {
 	name string
 	v    view
+	bar  int // chỉ dùng cho ô ghim
 }
 
 // samples: số liệu mẫu để xem thử giao diện, không phải số thật.
@@ -26,7 +27,7 @@ func samples() []sample {
 		tok.Days = append(tok.Days, day{now.AddDate(0, 0, i-13), k * 1000, k * 43000})
 	}
 	base := view{Lang: "vi", Dark: true, Now: n, Loaded: true, Five: five, Week: week, Span: "month"}
-	with := func(name string, f func(v *view)) sample { v := base; f(&v); return sample{name, v} }
+	with := func(name string, f func(v *view)) sample { v := base; f(&v); return sample{name: name, v: v} }
 	return []sample{
 		with("day-du-toi", func(v *view) { v.Tok = tok }),
 		with("day-du-toi-en", func(v *view) { v.Tok, v.Lang = tok, "en" }),
@@ -44,5 +45,24 @@ func samples() []sample {
 		with("dang-dang-nhap", func(v *view) { v.Five, v.Week, v.Busy = nil, nil, "login" }),
 		with("man-hinh-thap", func(v *view) { v.Tok, v.MaxH, v.Asking = tok, 545, true }),
 		with("dang-tai", func(v *view) { v.Five, v.Week, v.Loaded = nil, nil, false }),
+		with("dang-ghim-en", func(v *view) { v.Pinned, v.Lang, v.Dark = true, "en", false }),
+	}
+}
+
+// pinSamples: ô ghim ở các tình huống khác nhau.
+func pinSamples() []sample {
+	base := samples()[0].v
+	reset := *base.Five.ResetsAt
+	with := func(name string, bar int, f func(v *view)) sample { v := base; f(&v); return sample{name, v, bar} }
+	return []sample{
+		with("ghim-toi", barNone, func(v *view) {}),
+		with("ghim-toi-re-chuot", barTop, func(v *view) { v.Five, v.Hot = &window{82, &reset, v.Now}, "unpin" }),
+		with("ghim-sang-en", barBottom, func(v *view) {
+			v.Five, v.Dark, v.Lang, v.Hot = &window{100, &reset, v.Now}, false, "en", "close"
+		}),
+		with("ghim-so-cu", barNone, func(v *view) { v.Five = &window{64, &reset, v.Now - 2700} }),
+		with("ghim-ultra", barNone, func(v *view) { v.Five = nil }),
+		with("ghim-chua-co-so", barTop, func(v *view) { v.Five, v.Week, v.Note = nil, nil, "no_cli" }),
+		with("ghim-dang-tai", barNone, func(v *view) { v.Five, v.Week, v.Loaded = nil, nil, false }),
 	}
 }

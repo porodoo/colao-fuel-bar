@@ -48,6 +48,8 @@ type app struct {
 	hits    []hit
 	scale   float64
 	maxH    float64
+	from    *box // bảng đang bung ra từ ô ghim ở chỗ này, nil là mở từ icon
+	pin     pinWindow
 }
 
 func newApp(eng *engine) *app {
@@ -209,6 +211,7 @@ func (a *app) menu() {
 	add(1, 0, v.t("Mở", "Open"))
 	add(2, 0, v.t("Làm mới", "Refresh"))
 	auto := startsWithWindows()
+	add(5, map[bool]uintptr{true: 8}[v.Pinned], v.t("Ghim lên màn hình", "Pin to screen"))
 	add(3, map[bool]uintptr{true: 8}[auto], v.t("Mở cùng Windows", "Start with Windows"))
 	add(0, 0x800, "")
 	add(4, 0, v.t("Thoát", "Quit"))
@@ -226,6 +229,8 @@ func (a *app) menu() {
 		setStartWithWindows(!auto)
 	case 4:
 		a.click("quit")
+	case 5:
+		a.click("pin")
 	}
 }
 
@@ -242,39 +247,30 @@ func (a *app) anchor() rect {
 	return rect{p.x, p.y, p.x + 1, p.y + 1}
 }
 
-func clamp(v, lo, hi int) int {
-	if v > hi {
-		v = hi
-	}
-	if v < lo {
-		v = lo
-	}
-	return v
-}
-
-// place đặt bảng sát icon, luôn nằm trọn trong màn hình đang chứa icon.
+// place đặt bảng sát icon hoặc sát ô ghim, luôn nằm trọn trong màn hình.
 func (a *app) place(show bool) {
 	icon := a.anchor()
-	mon, _, _ := pMonitorFromRect.Call(uintptr(unsafe.Pointer(&icon)), 2)
-	mi := monitorInfo{size: 40}
-	pGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
-	var dx, dy uint32
-	if pGetDpiForMonitor.Find() == nil {
-		if hr, _, _ := pGetDpiForMonitor.Call(mon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); hr == 0 && dx > 0 {
-			a.scale = float64(dx) / 96
-		}
+	if a.from != nil {
+		icon = a.from.rect()
+	}
+	mi, work, scale := monitorAt(icon)
+	if scale > 0 {
+		a.scale = scale
 	}
 	gap := int(margin * a.scale)
-	a.maxH = float64(int(mi.work.b-mi.work.t)-2*gap) / a.scale
+	a.maxH = float64(work.b-work.t-2*gap) / a.scale
 	v := a.snapshot()
 	d, hits := draw(&v, a.scale)
 	w, h := d.w, d.h
 	d.free()
 	a.hits = hits
-	x := clamp(int(icon.l+icon.r)/2-w/2, int(mi.work.l)+gap, int(mi.work.r)-w-gap)
-	y := int(mi.work.b) - h - gap
+	x := clamp(int(icon.l+icon.r)/2-w/2, work.l+gap, work.r-w-gap)
+	y := work.b - h - gap
 	if int(icon.t+icon.b)/2 < int(mi.monitor.t+mi.monitor.b)/2 { // taskbar nằm phía trên
-		y = int(mi.work.t) + gap
+		y = work.t + gap
+	}
+	if a.from != nil {
+		x, y = beside(*a.from, w, h, work)
 	}
 	flags := uintptr(0x10)
 	if show {
@@ -284,9 +280,12 @@ func (a *app) place(show bool) {
 	pInvalidateRect.Call(a.hwnd, 0, 0)
 }
 
-func (a *app) show() {
-	a.visible = true
+func (a *app) show() { a.showAt(nil) }
+
+func (a *app) showAt(from *box) {
+	a.visible, a.from = true, from
 	a.place(true)
+	a.pinPlace()
 	pSetForeground.Call(a.hwnd)
 	a.refresh(false)
 }
@@ -295,6 +294,7 @@ func (a *app) hide() {
 	if a.visible {
 		a.visible, a.hidden = false, time.Now()
 		pShowWindow.Call(a.hwnd, 0)
+		a.pinPlace()
 	}
 }
 
@@ -303,6 +303,7 @@ func (a *app) update() {
 	if a.visible {
 		a.place(false)
 	}
+	a.pinPlace()
 }
 
 func (a *app) paint() {
@@ -314,16 +315,6 @@ func (a *app) paint() {
 	pBitBlt.Call(dc, 0, 0, uintptr(d.w), uintptr(d.h), d.dc, 0, 0, 0xCC0020)
 	d.free()
 	pEndPaint.Call(a.hwnd, uintptr(unsafe.Pointer(&ps)))
-}
-
-func (a *app) under(lp uintptr) string {
-	x, y := float64(int16(lp))/a.scale, float64(int16(lp>>16))/a.scale
-	for _, h := range a.hits {
-		if x >= h.x && x < h.x+h.w && y >= h.y && y < h.y+h.h {
-			return h.id
-		}
-	}
-	return ""
 }
 
 func (a *app) hover(id string) {
@@ -346,6 +337,12 @@ func (a *app) click(id string) {
 	case "refresh":
 		a.refresh(true)
 		a.set(func(v *view) { v.Asking = true })
+	case "pin":
+		on := !a.pin.st.On
+		a.setPin(on)
+		if on {
+			a.hide() // bảng thu lại thành ô ghim
+		}
 	case "quit":
 		pDestroyWindow.Call(a.hwnd)
 	case "install":
@@ -424,23 +421,30 @@ func (a *app) proc(hwnd, msg, wp, lp uintptr) uintptr {
 	case 0x113: // WM_TIMER: đếm ngược chạy theo giờ thật
 		if a.visible {
 			pInvalidateRect.Call(hwnd, 0, 0)
+		} else if a.pin.shown {
+			a.pinCheck()
+			pInvalidateRect.Call(a.pin.hwnd, 0, 0)
 		}
+		return 0
+	case 0x7E: // WM_DISPLAYCHANGE: cắm, rút màn hình hoặc đổi độ phân giải
+		a.pinPlace()
 		return 0
 	case 0x200: // WM_MOUSEMOVE
 		t := mouseTrack{size: 24, flags: 2, hwnd: hwnd}
 		pTrackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
-		a.hover(a.under(lp))
+		a.hover(hitAt(a.hits, a.scale, lp))
 		return 0
 	case 0x2A3: // WM_MOUSELEAVE
 		a.hover("")
 		return 0
 	case 0x202: // WM_LBUTTONUP
-		a.click(a.under(lp))
+		a.click(hitAt(a.hits, a.scale, lp))
 		return 0
-	case 0x1A: // WM_SETTINGCHANGE: đổi sáng / tối
+	case 0x1A: // WM_SETTINGCHANGE: đổi sáng / tối, dời taskbar
 		if d := darkMode(); d != a.snapshot().Dark {
 			a.set(func(v *view) { v.Dark = d })
 		}
+		a.pinPlace()
 	case 0x02: // WM_DESTROY
 		n := notifyIcon{size: 976, hwnd: hwnd, id: 1}
 		pNotifyIcon.Call(2, uintptr(unsafe.Pointer(&n)))
@@ -473,7 +477,7 @@ func (a *app) window() error {
 	big, _, _ := pGetSystemMetrics.Call(11)
 	a.logo = makeIcon(gauge(int(big)))
 	pSetTimer.Call(h, 1, 5000, 0)
-	return nil
+	return a.pinWindow(inst, cursor)
 }
 
 func dispatch(m *message) bool {
@@ -549,6 +553,8 @@ func main() {
 	go a.worker()
 	if mode != "-tray" {
 		a.show()
+	} else {
+		a.pinPlace()
 	}
 	for m := new(message); dispatch(m); {
 	}

@@ -12,6 +12,7 @@ Kim xăng cho Claude, nằm trên thanh menu của Mac hoặc cạnh đồng h�
 
 - **Hạn mức phiên 5 giờ và tuần**: % đã dùng, giờ reset và đếm ngược. Cam từ 80%, đỏ từ 95%.
 - **Thông báo** khi chạm mốc 80% và 95%.
+- **Ghim lên màn hình** (Windows): bảng thu thành ô nhỏ luôn nổi trên các cửa sổ khác, kéo đi đâu cũng được.
 - **Token Claude Code**: biểu đồ 14 ngày, kèm tổng theo project và model cho hôm nay, 7 ngày và 30 ngày.
 - **Tiếng Việt hoặc tiếng Anh**: bấm VI / EN ở cuối bảng.
 
@@ -50,6 +51,8 @@ irm https://raw.githubusercontent.com/porodoo/colao-fuel-bar/main/windows/instal
 Script tải app về và cho app tự mở cùng Windows, không cần quyền Administrator. Máy chưa có Claude Code thì script hỏi để cài từ claude.ai. Chưa đăng nhập thì bấm **Đăng nhập Claude** trong bảng của app.
 
 Icon nằm cạnh đồng hồ: bấm để mở bảng, bấm chuột phải để mở menu. Windows 11 hay giấu icon mới, bạn bấm mũi tên **^** rồi kéo icon ra taskbar. Số trên icon là % phiên 5 giờ. Khi hạn mức tuần từ 80% trở lên và cao hơn phiên 5 giờ thì icon hiện số của tuần.
+
+**Ghim lên màn hình:** bấm hình cái ghim ở góc trên của bảng, hoặc bấm chuột phải vào icon rồi chọn **Ghim lên màn hình**. Bảng thu lại thành ô nhỏ có % phiên 5 giờ, % tuần và giờ reset, luôn nằm trên các cửa sổ khác. Kéo ô tới chỗ bạn muốn, app nhớ chỗ đó cho lần sau. Bấm vào ô để mở bảng đầy đủ, rê chuột vào để thấy nút bỏ ghim và nút tắt. Game chạy toàn màn hình có thể che mất ô này.
 
 | Muốn | Làm |
 |---|---|
@@ -153,7 +156,7 @@ Mac:
 
 Windows:
 
-- `%LOCALAPPDATA%\KimXangCoLao\`: app, file cài đặt, số liệu đã lưu, ngôn ngữ đã chọn
+- `%LOCALAPPDATA%\KimXangCoLao\`: app, file cài đặt, số liệu đã lưu, ngôn ngữ đã chọn, chỗ đặt ô ghim
 - Mục `KimXangCoLao` trong `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`: tự mở cùng Windows
 - Shortcut `Kim Xang Co Lao` trong Start Menu
 - Không đụng tới settings của Claude Code

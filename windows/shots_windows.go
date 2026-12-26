@@ -37,6 +37,17 @@ func shots(dir string) (code int) {
 		d.free()
 	}
 
+	for _, s := range pinSamples() {
+		v := s.v
+		for _, scale := range []float64{1, 1.5} {
+			d, _ := drawPin(&v, s.bar, scale == 1, scale)
+			if err := d.save(filepath.Join(dir, fmt.Sprintf("%s-%.0f.png", s.name, scale*100))); err != nil {
+				panic(err)
+			}
+			d.free()
+		}
+	}
+
 	// các icon, phóng to 4 lần để soi
 	sheet := newDIB(1010, 420)
 	for i := range sheet.px {
@@ -87,6 +98,7 @@ func shots(dir string) (code int) {
 	a.show()
 	go a.worker()
 	grab := func(name string) {
+		pump(300 * time.Millisecond)
 		w, _, _ := pGetSystemMetrics.Call(0)
 		h, _, _ := pGetSystemMetrics.Call(1)
 		d := newDIB(int(w), int(h))
@@ -122,6 +134,10 @@ func shots(dir string) (code int) {
 				code = 1
 			}
 			grab("man-hinh-2.png")
+			for _, bad := range a.tryPin(grab, log) {
+				fmt.Fprintln(log, "SAI:", bad)
+				code = 1
+			}
 			a.click("quit")
 		}
 	}
@@ -129,4 +145,61 @@ func shots(dir string) (code int) {
 		panic("app tự thoát giữa chừng")
 	}
 	return code
+}
+
+// pump cho Windows xử lý hết việc đang chờ, để hình chụp là hình đã vẽ xong.
+func pump(d time.Duration) {
+	for end, m := time.Now().Add(d), new(message); time.Now().Before(end) && dispatch(m); {
+	}
+}
+
+// tryPin ghim thật, kéo thật bằng chuột của máy, rồi trả về những chỗ sai.
+func (a *app) tryPin(grab func(string), log *os.File) (bad []string) {
+	p := &a.pin
+	want := func(ok bool, what string) {
+		if !ok {
+			bad = append(bad, fmt.Sprintf("%s (ô ở %v, thanh %d, đang hiện %v, bảng mở %v)", what, p.at, p.bar, p.shown, a.visible))
+		}
+	}
+	seen := func(h uintptr) bool { v, _, _ := pIsWindowVisible.Call(h); return v != 0 }
+	mouse := func(x, y int, msg uintptr) { // đưa chuột tới điểm (x, y) của màn hình rồi gửi thẳng cho ô ghim
+		pSetCursorPos.Call(i32(x), i32(y))
+		var r rect
+		pGetWindowRect.Call(p.hwnd, uintptr(unsafe.Pointer(&r)))
+		pSendMessage.Call(p.hwnd, msg, 0, uintptr(uint16(int16(y-int(r.t))))<<16|uintptr(uint16(int16(x-int(r.l)))))
+	}
+	a.click("pin")
+	want(seen(p.hwnd) && !seen(a.hwnd) && p.st.On, "bấm ghim thì bảng thu thành ô")
+	grab("ghim-1.png")
+	var c point
+	pSetCursorPos.Call(300, 200)
+	if pGetCursorPos.Call(uintptr(unsafe.Pointer(&c))); c != (point{300, 200}) {
+		fmt.Fprintln(log, "ghim: máy này không cho điều khiển chuột, bỏ qua phần kéo thả", c)
+		return bad
+	}
+	first, cx, cy := p.at, (p.at.l+p.at.r)/2, (p.at.t+p.at.b)/2
+	mouse(cx, cy, 0x200)
+	want(p.bar == barTop && p.at == first, "rê chuột thì hiện thanh, số đứng yên")
+	grab("ghim-2.png")
+	mouse(cx, cy, 0x201)
+	mouse(cx-60, cy-60, 0x200)
+	mouse(200, 160, 0x200)
+	mouse(200, 160, 0x202)
+	var st pinState
+	loadJSON(a.eng.path("ghim.json"), &st)
+	want(p.at.l == first.l+200-cx && p.at.t == first.t+160-cy && st == pinState{true, true, p.at.l, p.at.t} && !a.visible, "kéo tới chỗ mới và lưu lại")
+	grab("ghim-3.png")
+	spot := p.at
+	mouse(200, 160, 0x201)
+	mouse(200, 160, 0x202)
+	var r rect
+	pGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r)))
+	want(seen(a.hwnd) && !seen(p.hwnd) && int(r.l) == spot.l && int(r.t) == spot.t, "bấm vào thì bung ra bảng ngay chỗ đó")
+	grab("ghim-4.png")
+	a.hide()
+	want(seen(p.hwnd) && p.at == spot, "tắt bảng thì ô ghim về chỗ cũ")
+	a.click("pin")
+	want(!seen(p.hwnd) && !p.st.On, "bỏ ghim")
+	fmt.Fprintf(log, "ghim: phóng %.2f, tự kẻ viền %v, %d lỗi\n", p.scale, p.edge, len(bad))
+	return bad
 }

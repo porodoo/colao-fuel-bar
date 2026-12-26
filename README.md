@@ -14,6 +14,7 @@ A fuel gauge for your Claude limits, in the macOS menu bar or next to the Window
 
 - **5-hour and weekly limits**: percent used, reset time and a countdown. Orange from 80%, red from 95%.
 - **Notifications** when you reach 80% and 95%.
+- **Pin to screen** (Windows): shrinks the panel to a small box that stays on top of your other windows. Drag it anywhere.
 - **Claude Code tokens**: a 14-day chart, plus totals by project and model for today, 7 days and 30 days.
 - **English or Vietnamese**: use the VI / EN switch at the bottom of the panel.
 
@@ -52,6 +53,8 @@ irm https://raw.githubusercontent.com/porodoo/colao-fuel-bar/main/windows/instal
 The script downloads the app and sets it to start with Windows. It doesn't need Administrator rights. If Claude Code isn't on your PC, the script offers to install it from claude.ai. If you aren't signed in, click **Sign in to Claude** in the app's panel.
 
 The icon sits next to the clock. Click it to open the panel, or right-click it for a menu. Windows 11 often hides new icons: click the **^** arrow and drag the icon onto the taskbar. The number on the icon is your 5-hour percentage. Once the weekly limit reaches 80% and is the higher of the two, the icon shows that instead.
+
+**Pin it to your screen:** click the pin at the top of the panel, or right-click the icon and choose **Pin to screen**. The panel shrinks to a small box with both percentages and reset times, and it stays on top of your other windows. Drag it where you want it and the app remembers the spot. Click the box to open the full panel, or point at it to see the unpin and close buttons. A game running full screen may cover the box.
 
 | To | Do this |
 |---|---|
@@ -155,7 +158,7 @@ Mac:
 
 Windows:
 
-- `%LOCALAPPDATA%\KimXangCoLao\`: the app, its settings file, cached numbers and language choice
+- `%LOCALAPPDATA%\KimXangCoLao\`: the app, its settings file, cached numbers, language choice and where you pinned the box
 - The `KimXangCoLao` value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`: starts the app with Windows
 - The `Kim Xang Co Lao` shortcut in the Start Menu
 - It doesn't change your Claude Code settings

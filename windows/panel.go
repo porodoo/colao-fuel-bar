@@ -21,6 +21,7 @@ type op struct {
 	weight     int
 	align      int // 0 trái, 1 giữa, 2 phải
 	wrap       bool
+	icon       string // "pin", "pinned" hoặc "x"
 }
 
 type hit struct {
@@ -43,15 +44,16 @@ type view struct {
 	Tok     tokens
 	Span    string
 	Hot     string // ô đang trỏ chuột vào
+	Pinned  bool   // đang ghim lên màn hình
 }
 
-type palette struct{ bg, text, sec, track, cell, line, btn, hot, blue, orange, red, note, warn, bad uint32 }
+type palette struct{ bg, text, sec, track, cell, line, btn, hot, blue, orange, red, note, warn, bad, pin uint32 }
 
 func (v *view) pal() palette {
 	if v.Dark {
-		return palette{0x202124, 0xF1F1F2, 0xA2A5AB, 0x393B40, 0x292B2F, 0x3A3C41, 0x35373C, 0x44474D, 0x3478F6, 0xF1A24C, 0xE5484D, 0xF1A24C, 0xFFB938, 0xFF6B63}
+		return palette{0x202124, 0xF1F1F2, 0xA2A5AB, 0x393B40, 0x292B2F, 0x3A3C41, 0x35373C, 0x44474D, 0x3478F6, 0xF1A24C, 0xE5484D, 0xF1A24C, 0xFFB938, 0xFF6B63, 0x8AB4FF}
 	}
-	return palette{0xF9F9FA, 0x1B1B1D, 0x6B6E75, 0xDFE0E4, 0xECEDF0, 0xE0E1E5, 0xE7E8EB, 0xD9DBDF, 0x2F6FED, 0xE08A1E, 0xD93A3F, 0xB45F06, 0xC77700, 0xD93A3F}
+	return palette{0xF9F9FA, 0x1B1B1D, 0x6B6E75, 0xDFE0E4, 0xECEDF0, 0xE0E1E5, 0xE7E8EB, 0xD9DBDF, 0x2F6FED, 0xE08A1E, 0xD93A3F, 0xB45F06, 0xC77700, 0xD93A3F, 0x2F6FED}
 }
 
 func (v *view) t(vi, en string) string {
@@ -130,6 +132,14 @@ func level(pct float64) int {
 		return 1
 	}
 	return 0
+}
+
+// show: chữ, độ dài thanh và mức màu của một hạn mức. Chưa có số hoặc đã qua giờ reset thì là gạch ngang.
+func (w *window) show(now float64) (pct string, frac float64, lvl int) {
+	if w == nil || w.expired(now) {
+		return "–", 0, 0
+	}
+	return strconv.Itoa(int(w.Pct)) + "%", w.Pct / 100, level(w.Pct)
 }
 
 // badge: số vẽ trên icon. Bình thường là phiên 5 giờ. Hạn mức tuần đã chạm 80%
@@ -221,6 +231,10 @@ func (b *board) bar(x, y, w, frac float64, col uint32) {
 	}
 }
 
+func (b *board) icon(kind string, x, y, size float64, col uint32) {
+	b.ops = append(b.ops, op{icon: kind, x: x, y: y, w: size, h: size, col: col})
+}
+
 func (b *board) button(id, s string, x, y, w, h float64, main bool) {
 	col, txt := b.p.btn, b.p.text
 	if b.v.Hot == id {
@@ -258,28 +272,23 @@ func (b *board) line() {
 
 func (b *board) limit(name string, w *window) {
 	v := b.v
-	pct, sub, frac, col := "–", v.t("Chưa lấy được số", "No data yet"), 0.0, b.p.blue
-	num := b.p.text
+	sub := v.t("Chưa lấy được số", "No data yet")
+	pct, frac, lvl := w.show(v.Now)
 	switch {
 	case w == nil && !v.Loaded:
 		sub = v.t("Đang lấy số…", "Loading…")
 	case w == nil:
 	case w.expired(v.Now):
 		sub = v.t("Đã qua giờ reset, đang chờ số mới", "Past reset time, waiting for new data")
+	case w.ResetsAt == nil:
+		sub = v.t("Chưa bắt đầu chu kỳ mới", "New window hasn't started")
 	default:
-		pct, frac = strconv.Itoa(int(w.Pct))+"%", w.Pct/100
-		col = [...]uint32{b.p.blue, b.p.orange, b.p.red}[level(w.Pct)]
-		num = [...]uint32{b.p.text, b.p.warn, b.p.bad}[level(w.Pct)] // gần chạm hạn mức thì số cũng đổi màu
-		if w.ResetsAt == nil {
-			sub = v.t("Chưa bắt đầu chu kỳ mới", "New window hasn't started")
-		} else {
-			sub = v.t(fmt.Sprintf("Reset lúc %s, còn %s", v.clock(*w.ResetsAt), v.remaining(*w.ResetsAt)),
-				fmt.Sprintf("Resets at %s, %s left", v.clock(*w.ResetsAt), v.remaining(*w.ResetsAt)))
-		}
+		sub = v.t(fmt.Sprintf("Reset lúc %s, còn %s", v.clock(*w.ResetsAt), v.remaining(*w.ResetsAt)),
+			fmt.Sprintf("Resets at %s, %s left", v.clock(*w.ResetsAt), v.remaining(*w.ResetsAt)))
 	}
 	b.text(left, b.y, inner-60, 18, name, 13, 600, b.p.text, 0)
-	b.text(right-60, b.y, 60, 18, pct, 13, 600, num, 2)
-	b.bar(left, b.y+22, inner, frac, col)
+	b.text(right-60, b.y, 60, 18, pct, 13, 600, [...]uint32{b.p.text, b.p.warn, b.p.bad}[lvl], 2) // gần hết thì số cũng đổi màu
+	b.bar(left, b.y+22, inner, frac, [...]uint32{b.p.blue, b.p.orange, b.p.red}[lvl])
 	b.text(left, b.y+31, inner, 16, sub, 11, 400, b.p.sec, 0)
 	b.y += 47
 }
@@ -343,8 +352,19 @@ func arrange(v *view, measure measurer, rows int) ([]op, []hit, float64) {
 		}
 	}
 	if last > 0 {
-		b.text(right-140, b.y, 140, 20, v.t("Hạn mức: ", "Limits: ")+v.ago(last), 11, 400, b.p.sec, 2)
+		b.text(right-172, b.y, 140, 20, v.t("Hạn mức: ", "Limits: ")+v.ago(last), 11, 400, b.p.sec, 2)
 	}
+	kind, col := "pin", b.p.text
+	if v.Pinned {
+		kind, col = "pinned", b.p.pin
+	}
+	if v.Hot == "pin" {
+		b.rect(right-24, b.y-3, 26, 26, 5, b.p.hot)
+	} else if v.Pinned {
+		b.rect(right-24, b.y-3, 26, 26, 5, b.p.btn)
+	}
+	b.icon(kind, right-19, b.y+2, 16, col)
+	b.hits = append(b.hits, hit{"pin", right - 24, b.y - 3, 26, 26})
 	b.y += 30
 
 	have := v.Five != nil || v.Week != nil
